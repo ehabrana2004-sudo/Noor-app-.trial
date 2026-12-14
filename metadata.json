@@ -1,0 +1,7 @@
+{
+  "name": "Noor — Muslim Prayer & Quran & Kids Learning",
+  "description": "An offline-capable Islamic companion app featuring accurate prayer times, Holy Quran reader, Qibla compass, Digital Tasbih, Athkar, and Kids Wudu & Salah learning with illustrated guides.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+
