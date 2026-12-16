@@ -1,6 +1,9 @@
-const CACHE_NAME = 'noor-offline-v6';
+const CACHE_NAME = 'noor-offline-v7';
 const STATIC_DATA_ASSETS = [
   '/manifest.json',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
   '/data/quran-full.json',
   '/data/surahs-meta.json',
   '/data/reciters.json',

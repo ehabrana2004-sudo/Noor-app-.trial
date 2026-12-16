@@ -1,0 +1,8 @@
+{
+  "appId": "com.noor.islamic.app",
+  "appName": "Noor",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

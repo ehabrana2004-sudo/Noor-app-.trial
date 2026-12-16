@@ -1,18 +1,35 @@
 {
+  "id": "/",
   "name": "Noor — Muslim Prayer & Quran & Kids Learning",
   "short_name": "Noor",
   "description": "Independent offline-ready Islamic companion with accurate prayer times, full 114-Surah Quran & Tafsir, 17 reciters, 630+ Hadiths, 260+ Athkar, Qibla compass, Zakat, nearby mosques, and Kids Wudu & Salah learning.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#062116",
   "theme_color": "#0b3b27",
   "orientation": "portrait-primary",
+  "lang": "ar",
+  "dir": "rtl",
+  "categories": ["lifestyle", "books", "utilities"],
   "icons": [
     {
-      "src": "/assets/aistudio/hero-mosque_b2626689.jpg",
-      "sizes": "512x512",
-      "type": "image/jpeg",
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
