@@ -416,7 +416,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if ('serviceWorker' in navigator) {
+    const isNativeCapacitor = Boolean(
+      typeof window !== 'undefined' &&
+        (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
+    );
+    if (!isNativeCapacitor && 'serviceWorker' in navigator) {
       let refreshing = false;
       const onControllerChange = () => {
         if (refreshing || sessionStorage.getItem('noor_sw_reloaded')) return;

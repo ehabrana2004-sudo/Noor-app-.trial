@@ -1,0 +1,80 @@
+name: Build Standalone Android APK & AAB
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install dependencies & Capacitor Android
+        run: |
+          npm install
+          npm install --no-save @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0
+
+      - name: Build web bundle
+        run: npm run build
+
+      - name: Generate native Android project
+        run: |
+          npx cap add android
+          node -e '
+            const fs = require("fs");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(manifestPath, "utf8");
+            const perms = [
+              "android.permission.ACCESS_FINE_LOCATION",
+              "android.permission.ACCESS_COARSE_LOCATION",
+              "android.permission.WAKE_LOCK"
+            ];
+            for (const p of perms) {
+              if (!xml.includes(p)) {
+                xml = xml.replace("<application", `    <uses-permission android:name=\"${p}\" />\n    <application`);
+              }
+            }
+            fs.writeFileSync(manifestPath, xml, "utf8");
+
+            const bgPath = "android/app/src/main/res/values/ic_launcher_background.xml";
+            if (fs.existsSync(bgPath)) {
+              fs.writeFileSync(bgPath, `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#062116</color>\n</resources>\n`);
+            }
+          '
+          for dir in android/app/src/main/res/mipmap-*; do
+            [ -d "$dir" ] || continue
+            [ -f "$dir/ic_launcher.png" ] && cp public/icons/icon-512.png "$dir/ic_launcher.png" || true
+            [ -f "$dir/ic_launcher_round.png" ] && cp public/icons/icon-512.png "$dir/ic_launcher_round.png" || true
+            [ -f "$dir/ic_launcher_foreground.png" ] && cp public/icons/icon-maskable-512.png "$dir/ic_launcher_foreground.png" || true
+          done
+          npx cap sync android
+
+      - name: Build Standalone APK & AAB
+        working-directory: android
+        run: ./gradlew assembleDebug bundleRelease
+
+      - name: Upload Standalone APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Noor-Standalone-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Play Store AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: Noor-PlayStore-AAB
+          path: android/app/build/outputs/bundle/release/app-release.aab
