@@ -129,6 +129,7 @@ export interface WuduStep {
 
 export interface SalahStep {
   scene: string;
+  image?: string;
   titleEn: string;
   titleAr: string;
   detailEn: string;

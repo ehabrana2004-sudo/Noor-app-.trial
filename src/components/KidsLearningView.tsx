@@ -193,7 +193,18 @@ export default function KidsLearningView({ lang, onBack }: Props) {
         <div className="relative max-w-2xl mx-auto bg-[var(--noor-surface-muted)] border-2 border-[var(--noor-gold-border)] rounded-3xl p-5 md:p-7 shadow-md space-y-4 text-center overflow-hidden">
           <CornerZakharefSVG position="top-left" className="w-7 h-7 opacity-65" />
           <CornerZakharefSVG position="top-right" className="w-7 h-7 opacity-65" />
-          <div className="relative z-10">{salahIllustration(salahStep.scene)}</div>
+          <div className="relative z-10 rounded-2xl overflow-hidden bg-white shadow-inner border border-[var(--noor-gold-border)] flex justify-center">
+            {salahStep.image ? (
+              <img
+                src={salahStep.image}
+                alt={isAr ? salahStep.titleAr : salahStep.titleEn}
+                referrerPolicy="no-referrer"
+                className="max-h-[420px] w-auto object-contain"
+              />
+            ) : (
+              salahIllustration(salahStep.scene)
+            )}
+          </div>
           <div className="relative z-10 space-y-2">
             <span className="text-xs font-bold text-[var(--noor-gold)]">
               {isAr

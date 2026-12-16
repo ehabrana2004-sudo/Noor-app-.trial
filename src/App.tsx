@@ -14,7 +14,6 @@ import {
   BookOpen,
   Volume2,
   Bookmark,
-  Calculator,
   Building2,
   Calendar,
   Heart,
@@ -34,7 +33,6 @@ import {
   Target,
   BookMarked,
   Landmark,
-  Scale,
   LayoutGrid,
   Bell,
   BellRing,
@@ -75,13 +73,11 @@ import RamadanImsakiyahView from './components/RamadanImsakiyahView';
 import MosquesView from './components/MosquesView';
 import QiblaView from './components/QiblaView';
 import KidsLearningView from './components/KidsLearningView';
-import ZakatView from './components/ZakatView';
 import KhatmahView from './components/KhatmahView';
 import TajweedView from './components/TajweedView';
 import WorshipHubView from './components/WorshipHubView';
 import SeerahView from './components/SeerahView';
 import HajjUmrahView from './components/HajjUmrahView';
-import MirathView from './components/MirathView';
 import AthanOverlay from './components/AthanOverlay';
 import SkySanctuaryHeader from './components/SkySanctuaryHeader';
 import DailyTimelineCard from './components/DailyTimelineCard';
@@ -136,8 +132,6 @@ type TabId =
   | 'seerah'
   | 'prophets'
   | 'hajj'
-  | 'zakat'
-  | 'mirath'
   | 'kids-learning'
   | 'settings';
 
@@ -1212,25 +1206,9 @@ export default function App() {
       ],
     },
     {
-      groupEn: 'Finance & Family',
-      groupAr: 'الزكاة والمواريث والأسرة',
+      groupEn: 'Kids & Family',
+      groupAr: 'الطفل والأسرة',
       items: [
-        {
-          id: 'zakat',
-          en: 'Zakat Calculator (2.5%)',
-          ar: 'حاسبة الزكاة الشرعية',
-          descEn: 'Calculate annual 2.5% wealth Zakat against Gold & Silver Nisab',
-          descAr: 'حساب زكاة المال (٢.٥٪) بناءً على نصاب الذهب والفضة وخصم الديون',
-          icon: <Calculator className="w-4 h-4" />,
-        },
-        {
-          id: 'mirath',
-          en: 'Inheritance (Mirath)',
-          ar: 'حاسبة المواريث الشرعية',
-          descEn: 'Jurisprudential Islamic estate shares calculator for heirs',
-          descAr: 'توزيع التركة والأنصبة الشرعية للورثة بدقة وفق الفرائض',
-          icon: <Scale className="w-4 h-4" />,
-        },
         {
           id: 'kids-learning',
           en: 'Kids Wudu, Salah & Quiz',
@@ -1863,8 +1841,8 @@ export default function App() {
                     </div>
                     <div className="text-[11px] sm:text-xs text-[var(--noor-text-muted)] truncate">
                       {isAr
-                        ? 'القراء الـ١٧ · الأحاديث · المساجد القريبة · القبلة · الزكاة · الحج · ركن الأطفال'
-                        : '17 Reciters · Hadith · Nearby Mosques · Qibla · Zakat · Hajj · Kids Corner'}
+                        ? 'القراء الـ١٧ · الأحاديث · المساجد القريبة · القبلة · الحج · ركن الأطفال'
+                        : '17 Reciters · Hadith · Nearby Mosques · Qibla · Hajj · Kids Corner'}
                     </div>
                   </div>
                 </div>
@@ -2082,10 +2060,6 @@ export default function App() {
           )}
 
           {activeTab === 'hajj' && <HajjUmrahView lang={lang} onBack={() => navigateTab('home')} />}
-
-          {activeTab === 'zakat' && <ZakatView lang={lang} onBack={() => navigateTab('home')} />}
-
-          {activeTab === 'mirath' && <MirathView lang={lang} onBack={() => navigateTab('home')} />}
 
           {activeTab === 'kids-learning' && (
             <KidsLearningView lang={lang} onBack={() => navigateTab('home')} />

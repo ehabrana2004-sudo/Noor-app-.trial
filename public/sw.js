@@ -1,4 +1,4 @@
-const CACHE_NAME = 'noor-offline-v7';
+const CACHE_NAME = 'noor-offline-v8';
 const STATIC_DATA_ASSETS = [
   '/manifest.json',
   '/icons/icon-192.png',
@@ -17,7 +17,16 @@ const STATIC_DATA_ASSETS = [
   '/assets/aistudio/wudu-step-5_ff8f866f.webp',
   '/assets/aistudio/wudu-step-6_9ff0aa6c.webp',
   '/assets/aistudio/wudu-step-7_ad80339b.webp',
-  '/assets/aistudio/wudu-step-8_8238e842.webp'
+  '/assets/aistudio/wudu-step-8_8238e842.webp',
+  '/assets/aistudio/watermarked_img_1739103925793885800_68516b34.webp',
+  '/assets/aistudio/watermarked_img_3726004156635638920_b292f8a9.webp',
+  '/assets/aistudio/watermarked_img_11325252113597742326_ac48383f.webp',
+  '/assets/aistudio/watermarked_img_17798721677751443701_688677d7.webp',
+  '/assets/aistudio/watermarked_img_6966006654003362530_13b37fa4.webp',
+  '/assets/aistudio/watermarked_img_4557858987193832510_3a7f8972.webp',
+  '/assets/aistudio/watermarked_img_15370503219363312306_6bf5a819.webp',
+  '/assets/aistudio/watermarked_img_11730187751922594006_0b5e1d19.webp',
+  '/assets/aistudio/watermarked_img_1496026980729720199_a09b01b0.webp'
 ];
 
 self.addEventListener('install', (event) => {
