@@ -34,6 +34,10 @@ interface Props {
 
 let quranCache: QuranSurahFull[] | null = null;
 
+const QURAN_PREFS_KEY = 'noor_quran_reader_prefs_v1';
+type LineSpacingMode = 'compact' | 'balanced' | 'airy';
+type ReadingSurfaceMode = 'auto' | 'parchment' | 'midnight';
+
 export default function QuranReaderView({
   lang,
   selectedSurah,
@@ -50,11 +54,57 @@ export default function QuranReaderView({
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [surahDropdownOpen, setSurahDropdownOpen] = useState<boolean>(false);
-  const [arabicFontSize, setArabicFontSize] = useState<number>(1.85);
+
+  const initialPrefs = (() => {
+    try {
+      const raw = localStorage.getItem(QURAN_PREFS_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return {};
+  })();
+
+  const [arabicFontSize, setArabicFontSize] = useState<number>(
+    typeof initialPrefs.arabicFontSize === 'number' ? initialPrefs.arabicFontSize : 1.85
+  );
+  const [lineSpacing, setLineSpacing] = useState<LineSpacingMode>(
+    initialPrefs.lineSpacing === 'compact' || initialPrefs.lineSpacing === 'airy'
+      ? initialPrefs.lineSpacing
+      : 'balanced'
+  );
+  const [readingSurface, setReadingSurface] = useState<ReadingSurfaceMode>(
+    initialPrefs.readingSurface === 'parchment' || initialPrefs.readingSurface === 'midnight'
+      ? initialPrefs.readingSurface
+      : 'auto'
+  );
   const [showTranslation, setShowTranslation] = useState<boolean>(true);
   const [mushafPaperMode, setMushafPaperMode] = useState<boolean>(false);
   const [drawerTafsirAyah, setDrawerTafsirAyah] = useState<number | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        QURAN_PREFS_KEY,
+        JSON.stringify({ arabicFontSize, lineSpacing, readingSurface })
+      );
+    } catch {}
+  }, [arabicFontSize, lineSpacing, readingSurface]);
+
+  const arabicLeadingClass =
+    lineSpacing === 'compact'
+      ? 'leading-[1.95]'
+      : lineSpacing === 'airy'
+      ? 'leading-[2.75]'
+      : 'leading-[2.3]';
+
+  const surfaceToneClass =
+    readingSurface === 'parchment'
+      ? 'bg-[#fcf5e3] text-[#1f1a12] border-[#c8a45c]/55'
+      : readingSurface === 'midnight'
+      ? 'bg-[#04120c] text-[#f5efe0] border-amber-400/35'
+      : mushafPaperMode
+      ? 'bg-[#fcf6e8] dark:bg-[#081b12] text-stone-900 dark:text-amber-50/95 border-[var(--noor-gold-border)]'
+      : 'bg-transparent text-stone-900 dark:text-stone-100';
 
   const meta = ALL_114_SURAHS.find((s) => s.number === selectedSurah) || ALL_114_SURAHS[0];
 
@@ -297,27 +347,79 @@ export default function QuranReaderView({
             isAr={isAr}
           />
 
-          {/* Pure Typographic & Reading Controls Strip (Zero Audio / Zero Hifz) */}
-          <div className="flex flex-wrap justify-between items-center pb-3 border-b border-[var(--noor-hairline)] gap-3">
-            <div className="text-xs font-semibold text-[var(--noor-text-muted)]">
-              {isAr ? 'اضغط على «التفسير» لقراءة التفسير الميسر لأي آية' : 'Tap Tafsir on any verse to read Al-Tafsir Al-Muyassar'}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
+          {/* Reading Comfort Bar (Font Size · Line Spacing · Surface Tone) */}
+          <div className="rounded-2xl bg-[var(--noor-surface-muted)]/75 border border-[var(--noor-gold-border)]/45 p-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setArabicFontSize((p) => Math.max(1.3, p - 0.15))}
-                className="btn-noor-secondary min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold"
+                onClick={() => setArabicFontSize((p) => Math.max(1.35, Number((p - 0.15).toFixed(2))))}
+                className="btn-noor-secondary min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-bold"
+                aria-label={isAr ? 'تصغير الخط' : 'Decrease font size'}
               >
                 A-
               </button>
+              <span className="text-[11px] font-mono font-semibold text-[var(--noor-text-muted)] tabular-nums px-1">
+                {Math.round(arabicFontSize * 16)}px
+              </span>
               <button
                 type="button"
-                onClick={() => setArabicFontSize((p) => Math.min(2.8, p + 0.15))}
-                className="btn-noor-secondary min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold"
+                onClick={() => setArabicFontSize((p) => Math.min(2.75, Number((p + 0.15).toFixed(2))))}
+                className="btn-noor-secondary min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-bold"
+                aria-label={isAr ? 'تكبير الخط' : 'Increase font size'}
               >
                 A+
               </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Line Spacing Segmented Control */}
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--noor-surface)] border border-[var(--noor-hairline)]">
+                {(
+                  [
+                    { id: 'compact', en: 'Tight', ar: 'متقارب' },
+                    { id: 'balanced', en: 'Balanced', ar: 'متوازن' },
+                    { id: 'airy', en: 'Airy', ar: 'مريح' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setLineSpacing(opt.id)}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                      lineSpacing === opt.id
+                        ? 'btn-noor-primary'
+                        : 'text-[var(--noor-text-muted)] hover:text-[var(--noor-text)]'
+                    }`}
+                  >
+                    {isAr ? opt.ar : opt.en}
+                  </button>
+                ))}
+              </div>
+
+              {/* Surface Tone Segmented Control */}
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--noor-surface)] border border-[var(--noor-hairline)]">
+                {(
+                  [
+                    { id: 'auto', en: 'Theme', ar: 'تلقائي' },
+                    { id: 'parchment', en: 'Parchment', ar: 'ورق دافئ' },
+                    { id: 'midnight', en: 'Midnight', ar: 'ليلي داكن' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setReadingSurface(opt.id)}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                      readingSurface === opt.id
+                        ? 'btn-noor-primary'
+                        : 'text-[var(--noor-text-muted)] hover:text-[var(--noor-text)]'
+                    }`}
+                  >
+                    {isAr ? opt.ar : opt.en}
+                  </button>
+                ))}
+              </div>
+
               {!mushafPaperMode && (
                 <button
                   type="button"
@@ -343,7 +445,7 @@ export default function QuranReaderView({
           ) : mushafPaperMode ? (
             /* Classic Flowing Madani Manuscript Paper Mode */
             <div
-              className={`relative rounded-3xl p-4 sm:p-7 md:p-11 bg-[#fcf6e8] dark:bg-[#081b12] border-2 border-[var(--noor-gold-border)] shadow-inner space-y-6 ${
+              className={`relative rounded-3xl p-4 sm:p-7 md:p-11 border-2 shadow-inner space-y-6 transition-colors ${surfaceToneClass} ${
                 focusMode ? '' : 'max-h-[640px] overflow-y-auto'
               }`}
             >
@@ -358,7 +460,7 @@ export default function QuranReaderView({
 
               {selectedSurah !== 9 && selectedSurah !== 1 && (
                 <div className="relative z-10 text-center space-y-3 pb-2">
-                  <div className="font-serif text-2xl md:text-3xl text-emerald-900 dark:text-amber-200">
+                  <div className="font-serif text-2xl md:text-3xl text-current opacity-90">
                     بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
                   </div>
                   <ZakharefDivider />
@@ -367,7 +469,7 @@ export default function QuranReaderView({
 
               <div
                 dir="rtl"
-                className="relative z-10 text-justify font-serif leading-[2.45] sm:leading-[2.55] text-stone-900 dark:text-amber-50/95"
+                className={`relative z-10 text-justify font-serif ${arabicLeadingClass}`}
                 style={{ fontSize: `${arabicFontSize}rem` }}
               >
                 {surahData.ayahs.map((ayah) => {
@@ -397,12 +499,12 @@ export default function QuranReaderView({
           ) : (
             /* Verse-by-Verse Study & Tafsir Mode */
             <div
-              className={`divide-y divide-stone-200/70 dark:divide-emerald-800/40 ${
-                focusMode ? '' : 'max-h-[620px] overflow-y-auto pe-1'
-              }`}
+              className={`divide-y divide-stone-200/70 dark:divide-emerald-800/40 rounded-2xl transition-colors ${
+                readingSurface !== 'auto' ? `${surfaceToneClass} px-4 sm:px-6 border` : ''
+              } ${focusMode ? '' : 'max-h-[620px] overflow-y-auto pe-1'}`}
             >
               {selectedSurah !== 9 && selectedSurah !== 1 && (
-                <div className="text-center font-serif text-2xl md:text-3xl text-emerald-900 dark:text-amber-200 py-4">
+                <div className="text-center font-serif text-2xl md:text-3xl opacity-90 py-4">
                   بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
                 </div>
               )}
@@ -422,7 +524,7 @@ export default function QuranReaderView({
                     }`}
                   >
                     <div className="flex flex-wrap justify-between items-center gap-2">
-                      <span className="text-xs font-bold text-stone-500 dark:text-amber-300/90 tabular-nums">
+                      <span className="text-xs font-bold opacity-75 tabular-nums">
                         {selectedSurah}:{ayah.n}
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -456,7 +558,7 @@ export default function QuranReaderView({
                     </div>
 
                     <p
-                      className="text-right font-serif leading-[2.25] text-stone-900 dark:text-stone-100"
+                      className={`text-right font-serif ${arabicLeadingClass}`}
                       style={{ fontSize: `${arabicFontSize}rem` }}
                       dir="rtl"
                     >
@@ -466,7 +568,7 @@ export default function QuranReaderView({
 
                     {showTranslation && ayah.en && (
                       <p
-                        className="text-sm text-stone-700 dark:text-stone-300 leading-relaxed max-w-3xl"
+                        className="text-sm opacity-80 leading-relaxed max-w-3xl"
                         dir="ltr"
                       >
                         {ayah.en}

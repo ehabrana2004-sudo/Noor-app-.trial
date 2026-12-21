@@ -52,6 +52,14 @@ import {
   ObligatoryPrayerKey,
 } from './utils/prayerEngine';
 import {
+  AppNotifPermission,
+  getAppNotificationPermission,
+  isNativeAndroidOrIOS,
+  requestAppNotificationPermission,
+  showAppNotification,
+  syncNativePrayerNotifications,
+} from './utils/notifications';
+import {
   Bookmark as BookmarkType,
   CalcMethodKey,
   Language,
@@ -362,9 +370,12 @@ export default function App() {
   const [postCheckinEnabled, setPostCheckinEnabled] = useState<boolean>(
     () => localStorage.getItem(STORAGE_KEYS.postCheckinEnabled) !== 'false'
   );
-  const [notifPermission, setNotifPermission] = useState<string>(() =>
-    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
+  const [notifPermission, setNotifPermission] = useState<AppNotifPermission>(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? (Notification.permission as AppNotifPermission)
+      : 'default'
   );
+  const [notifFeedback, setNotifFeedback] = useState<string>('');
 
   const [activeAthanPrompt, setActiveAthanPrompt] = useState<{
     prayerKey: ObligatoryPrayerKey;
@@ -392,6 +403,16 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (mobileDrawerOpen) {
+          setMobileDrawerOpen(false);
+          return;
+        }
+        if (showLocationModal && setupDone) {
+          setShowLocationModal(false);
+          return;
+        }
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandOpen((prev) => !prev);
@@ -407,7 +428,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [mobileDrawerOpen, showLocationModal, setupDone]);
 
   useEffect(() => {
     const isNativeCapacitor = Boolean(
@@ -441,35 +462,65 @@ export default function App() {
       window.matchMedia &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    let alreadySeen = false;
+    try {
+      alreadySeen = sessionStorage.getItem('noor_splash_seen') === '1';
+      sessionStorage.setItem('noor_splash_seen', '1');
+    } catch {}
+
+    const dismiss = () => setShowSplash(false);
+
     if (prefersReduced) {
-      const timer = setTimeout(() => setShowSplash(false), 500);
+      const timer = setTimeout(dismiss, 350);
       return () => clearTimeout(timer);
     }
 
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+        dismiss();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+
     if (typeof window !== 'undefined' && (window as any).gsap) {
       const gsap = (window as any).gsap;
-      const tl = gsap.timeline({
-        onComplete: () => setShowSplash(false),
-      });
-      tl.fromTo(
-        '.splash-element',
-        { y: 24, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.6, stagger: 0.14, ease: 'power3.out' }
-      ).to('.splash-screen-box', {
-        opacity: 0,
-        duration: 0.45,
-        delay: 0.45,
-        ease: 'power2.inOut',
-      });
-      const safety = setTimeout(() => setShowSplash(false), 3000);
+      const tl = gsap.timeline({ onComplete: dismiss });
+      if (alreadySeen) {
+        tl.fromTo(
+          '.splash-element',
+          { y: 12, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.28, stagger: 0.05, ease: 'power2.out' }
+        ).to('.splash-screen-box', {
+          opacity: 0,
+          duration: 0.28,
+          delay: 0.22,
+          ease: 'power2.inOut',
+        });
+      } else {
+        tl.fromTo(
+          '.splash-element',
+          { y: 20, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.5, stagger: 0.1, ease: 'power3.out' }
+        ).to('.splash-screen-box', {
+          opacity: 0,
+          duration: 0.4,
+          delay: 0.65,
+          ease: 'power2.inOut',
+        });
+      }
+      const safety = setTimeout(dismiss, alreadySeen ? 950 : 2100);
       return () => {
+        window.removeEventListener('keydown', onKey);
         clearTimeout(safety);
         tl.kill();
       };
     }
 
-    const timer = setTimeout(() => setShowSplash(false), 1400);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(dismiss, alreadySeen ? 650 : 1500);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      clearTimeout(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -535,6 +586,31 @@ export default function App() {
     window.addEventListener('noor-worship-updated', onWorshipUpdated);
     return () => window.removeEventListener('noor-worship-updated', onWorshipUpdated);
   }, []);
+
+  // Keep notification permission status synced across native Android & web (including returning from OS Settings)
+  useEffect(() => {
+    const refreshPerm = () => {
+      getAppNotificationPermission().then((perm) => setNotifPermission(perm)).catch(() => {});
+    };
+    refreshPerm();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') refreshPerm();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+
+  // Schedule offline native Android prayer notifications whenever preferences or location change
+  useEffect(() => {
+    if (!setupDone || notifPermission !== 'granted') return;
+    syncNativePrayerNotifications({
+      location,
+      lang,
+      preAlertEnabled,
+      athanAutoEnabled,
+      postCheckinEnabled,
+    }).catch(() => {});
+  }, [setupDone, notifPermission, location, lang, preAlertEnabled, athanAutoEnabled, postCheckinEnabled]);
 
   const prayerState = useMemo(() => computeAccuratePrayerTimes(location, now), [location, now]);
   const hijriDate = useMemo(
@@ -626,27 +702,68 @@ export default function App() {
     } catch {}
   };
 
-  const pushNotification = (title: string, body: string) => {
-    if (
-      typeof window !== 'undefined' &&
-      'Notification' in window &&
-      Notification.permission === 'granted'
-    ) {
-      try {
-        new Notification(title, { body, icon: '/icon-192.png' });
-      } catch {}
-    }
+  const pushNotification = (title: string, body: string, tag?: string) => {
+    showAppNotification(title, body, tag).catch(() => {});
   };
 
   const requestNotificationPermission = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      setNotifPermission('unsupported');
-      return;
+    setNotifFeedback('');
+    const result = await requestAppNotificationPermission();
+    setNotifPermission(result);
+    if (result === 'granted') {
+      await syncNativePrayerNotifications({
+        location,
+        lang,
+        preAlertEnabled,
+        athanAutoEnabled,
+        postCheckinEnabled,
+      });
+      await showAppNotification(
+        lang === 'ar' ? 'تم تفعيل تنبيهات نور' : 'Noor Notifications Enabled',
+        lang === 'ar'
+          ? 'ستصلك تنبيهات الصلاة قبل الأذان بـ ١٥ دقيقة وعند دخول الوقت.'
+          : 'You will now receive prayer reminders and Athan alerts.',
+        'noor-welcome-test'
+      );
+      setNotifFeedback(
+        lang === 'ar'
+          ? 'تم تفعيل الإشعارات بنجاح وجدولة تنبيهات الصلاة.'
+          : isNativeAndroidOrIOS()
+          ? 'Notifications enabled and prayer alerts scheduled natively.'
+          : 'Notifications enabled! A confirmation alert was sent.'
+      );
+    } else if (result === 'denied') {
+      setNotifFeedback(
+        lang === 'ar'
+          ? 'تم رفض الإشعارات. افتح إعدادات الهاتف ← التطبيقات ← نور ← الإشعارات لتفعيلها.'
+          : 'Notifications are blocked. Allow them in your browser or phone Settings → Apps → Noor → Notifications.'
+      );
+    } else if (result === 'unsupported') {
+      setNotifFeedback(
+        lang === 'ar'
+          ? 'هذا المتصفح لا يدعم الإشعارات. ستعمل الإشعارات تلقائياً داخل تطبيق Android APK أو Chrome.'
+          : 'Notifications are not supported in this view. They work in the installed Android app or a standard browser tab.'
+      );
     }
-    try {
-      const result = await Notification.requestPermission();
-      setNotifPermission(result);
-    } catch {}
+  };
+
+  const sendTestNotification = async () => {
+    const ok = await showAppNotification(
+      lang === 'ar' ? 'اختبار إشعار نور' : 'Noor Test Notification',
+      lang === 'ar'
+        ? `ممتاز! إشعارات الصلاة تعمل بنجاح في ${location.city}.`
+        : `Prayer alerts are working properly for ${location.city}.`,
+      'noor-test-alert'
+    );
+    setNotifFeedback(
+      ok
+        ? lang === 'ar'
+          ? 'تم إرسال إشعار تجريبي إلى جهازك.'
+          : 'Test notification sent.'
+        : lang === 'ar'
+        ? 'تعذر إرسال الإشعار. تأكد من السماح بالإشعارات في إعدادات الجهاز.'
+        : 'Could not deliver notification. Please verify notification permission in Settings.'
+    );
   };
 
   const updateTodayPrayerStatus = (prayerKey: ObligatoryPrayerKey, value?: boolean) => {
@@ -696,7 +813,9 @@ export default function App() {
           ? `${arabicAlert} (${timeStr})`
           : `${arabicAlert} — ${minsLeft}m until ${pNameEn} (${timeStr})`;
       setPrePrayerBanner({ prayerKey: pKey, minsLeft, prayerTimeStr: timeStr });
-      pushNotification(arabicAlert, body);
+      if (!isNativeAndroidOrIOS()) {
+        pushNotification(arabicAlert, body, `noor-pre15-${todayKey}-${pKey}`);
+      }
       playPrePrayerAlertAudio(pKey);
     };
 
@@ -724,14 +843,22 @@ export default function App() {
       prayerState.secondsSinceCurrentObligatory >= 0 &&
       prayerState.secondsSinceCurrentObligatory <= 45
     ) {
-      const eventId = `${todayKey}-${prayerState.currentObligatoryKey}-athan`;
+      const pKey = prayerState.currentObligatoryKey;
+      const eventId = `${todayKey}-${pKey}-athan`;
       if (!firedEventsRef.current.has(eventId)) {
         firedEventsRef.current.add(eventId);
         setPrePrayerBanner(null);
         setActiveAthanPrompt({
-          prayerKey: prayerState.currentObligatoryKey,
-          prayerTimeStr: prayerState.timings[prayerState.currentObligatoryKey],
+          prayerKey: pKey,
+          prayerTimeStr: prayerState.timings[pKey],
         });
+        if (!isNativeAndroidOrIOS()) {
+          pushNotification(
+            lang === 'ar' ? `حان الآن موعد أذان ${I18N.ar.prayers[pKey]}` : `Time for ${I18N.en.prayers[pKey]} Prayer`,
+            `${location.city} · ${prayerState.timings[pKey]}`,
+            `noor-athan-${todayKey}-${pKey}`
+          );
+        }
       }
     }
 
@@ -764,7 +891,9 @@ export default function App() {
             lang === 'ar'
               ? `مضى ٣٠ دقيقة على أذان ${I18N.ar.prayers[pKey]}. سجل صلاتك في المتابع.`
               : `30 minutes since ${I18N.en.prayers[pKey]} Athan. Tap Prayed in Noor to track it.`;
-          pushNotification(title, body);
+          if (!isNativeAndroidOrIOS()) {
+            pushNotification(title, body, `noor-post30-${todayKey}-${pKey}`);
+          }
         }
       }
     }
@@ -1228,7 +1357,7 @@ export default function App() {
     <div className="space-y-5">
       {navGroups.map((group) => (
         <div key={group.groupEn} className="space-y-1">
-          <div className="px-3 text-[11px] font-bold text-stone-500 dark:text-amber-300/80">
+          <div className="px-3 text-[11px] font-bold text-[var(--noor-gold)]">
             {isAr ? group.groupAr : group.groupEn}
           </div>
           <div className="space-y-0.5">
@@ -1239,13 +1368,15 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => navigateTab(item.id)}
-                  className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-start transition-colors ${
+                  className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 text-start transition-colors active:scale-[0.985] ${
                     isActive
-                      ? 'bg-emerald-800 text-white dark:bg-amber-400 dark:text-emerald-950 font-bold shadow-sm'
-                      : 'text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-[#193b2c]'
+                      ? 'btn-noor-primary font-bold shadow-sm'
+                      : 'text-[var(--noor-text)] hover:bg-[var(--noor-surface-muted)]'
                   }`}
                 >
-                  <span className="shrink-0">{item.icon}</span>
+                  <span className={`shrink-0 ${isActive ? '' : 'text-[var(--noor-gold)]'}`}>
+                    {item.icon}
+                  </span>
                   <span className="truncate">{isAr ? item.ar : item.en}</span>
                 </button>
               );
@@ -1257,47 +1388,128 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--noor-canvas)] text-[var(--noor-text)] noor-grain selection:bg-amber-300 selection:text-emerald-950">
-      {/* Illustrated GSAP Splash Screen */}
-      {showSplash && (
-        <div
-          ref={splashRef}
-          className="splash-screen-box fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-[#04140d] text-white"
-        >
-          <img
-            src="/assets/aistudio/hero-mosque_b2626689.jpg"
-            alt="Noor Mosque Illustration"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover opacity-40"
-          />
-          <div className="absolute inset-0 bg-gradient-to-b from-emerald-950/85 via-emerald-950/75 to-[#04170f]" />
-          <div className="pointer-events-none absolute inset-4 rounded-[28px] border border-amber-300/35" aria-hidden="true" />
-          <CornerZakharefSVG position="tl" className="absolute top-4 left-4 w-12 h-12 text-amber-300/80" />
-          <CornerZakharefSVG position="tr" className="absolute top-4 right-4 w-12 h-12 text-amber-300/80" />
-          <CornerZakharefSVG position="bl" className="absolute bottom-4 left-4 w-12 h-12 text-amber-300/80" />
-          <CornerZakharefSVG position="br" className="absolute bottom-4 right-4 w-12 h-12 text-amber-300/80" />
-          <div className="relative z-10 text-center space-y-5 p-8 max-w-md">
-            <div className="splash-element w-24 h-24 mx-auto rounded-3xl bg-amber-400/20 border-2 border-amber-300 flex items-center justify-center shadow-2xl backdrop-blur-md">
-              <svg viewBox="0 0 64 64" className="w-12 h-12 text-amber-300 fill-current" aria-hidden="true">
-                <path d="M36 10a22 22 0 1 0 18.6 33.7A18 18 0 0 1 36 10Z" />
-                <polygon points="46,16 48.2,21.5 54,22 49.5,25.8 50.9,31.5 46,28.4 41.1,31.5 42.5,25.8 38,22 43.8,21.5" />
-              </svg>
+    <div className="min-h-screen w-full overflow-x-clip flex flex-col bg-[var(--noor-canvas)] text-[var(--noor-text)] noor-grain selection:bg-amber-300 selection:text-emerald-950">
+      {/* Context-Aware Smart Launch Splash Screen */}
+      {showSplash && (() => {
+        const hour = now.getHours();
+        const smartGreeting = isAr
+          ? hour < 12
+            ? 'السلام عليكم · صباح الخير والبركة'
+            : hour < 17
+            ? 'السلام عليكم · طاب نهاركم بذكر الله'
+            : 'السلام عليكم · مساء السكينة والخشوع'
+          : hour < 12
+          ? 'Assalamu Alaikum · Blessed Morning'
+          : hour < 17
+          ? 'Assalamu Alaikum · Peaceful Afternoon'
+          : 'Assalamu Alaikum · Serene Evening';
+
+        const splashVerses = [
+          { ar: '﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾', en: '“Verily, in the remembrance of Allah do hearts find rest.” (13:28)' },
+          { ar: '﴿ فَإِنَّ مَعَ الْعُسْرِ يُسْرًا ﴾', en: '“For indeed, with hardship comes ease.” (94:5)' },
+          { ar: '﴿ وَهُوَ مَعَكُمْ أَيْنَ مَا كُنتُمْ ﴾', en: '“And He is with you wherever you are.” (57:4)' },
+          { ar: '﴿ رَبِّ زِدْنِي عِلْمًا ﴾', en: '“My Lord, increase me in knowledge.” (20:114)' },
+        ];
+        const verseOfDay = splashVerses[now.getDate() % splashVerses.length];
+        const nextPrayerName = t.prayers[prayerState.nextObligatoryKey];
+        const nextPrayerTime = prayerState.timings[prayerState.nextObligatoryKey];
+
+        return (
+          <div
+            ref={splashRef}
+            onClick={() => setShowSplash(false)}
+            role="dialog"
+            aria-label={isAr ? 'شاشة الترحيب الذكية' : 'Smart Launch Screen'}
+            className="splash-screen-box fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-[#04140d] text-white cursor-pointer select-none"
+          >
+            <img
+              src="/assets/aistudio/hero-mosque_b2626689.jpg"
+              alt="Noor Mosque Sanctuary"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover opacity-35 scale-105"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#041a11]/90 via-[#052317]/80 to-[#03120b]" />
+            <div className="pointer-events-none absolute inset-4 rounded-[28px] border border-amber-300/35" aria-hidden="true" />
+            <CornerZakharefSVG position="tl" className="absolute top-4 left-4 w-12 h-12 text-amber-300/80" />
+            <CornerZakharefSVG position="tr" className="absolute top-4 right-4 w-12 h-12 text-amber-300/80" />
+            <CornerZakharefSVG position="bl" className="absolute bottom-4 left-4 w-12 h-12 text-amber-300/80" />
+            <CornerZakharefSVG position="br" className="absolute bottom-4 right-4 w-12 h-12 text-amber-300/80" />
+
+            <div
+              className="relative z-10 text-center space-y-5 p-6 sm:p-8 max-w-md w-full"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="splash-element relative w-24 h-24 mx-auto rounded-3xl overflow-hidden border-2 border-amber-300/85 shadow-[0_18px_45px_rgba(0,0,0,0.55)]">
+                <img
+                  src="/icons/icon-512.png"
+                  alt="Noor Mosque App Icon"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="splash-element text-xs font-semibold text-amber-200/90 tracking-wide">
+                  {smartGreeting}
+                </p>
+                <h1 className="splash-element text-3xl sm:text-4xl font-extrabold font-serif text-amber-100 tracking-wide">
+                  نور · {t.brandName}
+                </h1>
+                <p className="splash-element text-xs text-emerald-100/80">
+                  {hijriDate} · {location.city}
+                </p>
+              </div>
+
+              {setupDone && (
+                <div className="splash-element mx-auto max-w-xs rounded-2xl bg-black/30 border border-amber-300/35 backdrop-blur-md px-4 py-3 space-y-1">
+                  <div className="text-[11px] text-amber-200/85 font-semibold">
+                    {isAr ? `الصلاة القادمة: ${nextPrayerName}` : `Next Prayer: ${nextPrayerName}`}
+                  </div>
+                  <div className="flex items-center justify-center gap-2 text-sm font-bold tabular-nums text-white">
+                    <span>{nextPrayerTime}</span>
+                    <span aria-hidden="true" className="text-amber-300/60">·</span>
+                    <span className="text-amber-200">
+                      {isAr ? `المتبقي ${prayerState.countdownStr}` : `in ${prayerState.countdownStr}`}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <p className="splash-element text-xs sm:text-sm font-serif text-emerald-50/90 leading-relaxed max-w-sm mx-auto">
+                {isAr ? verseOfDay.ar : verseOfDay.en}
+              </p>
+
+              <div className="splash-element pt-1 flex flex-col items-center gap-3">
+                <div className="w-36 h-1 rounded-full bg-white/15 overflow-hidden">
+                  <div className="h-full w-full bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 origin-left animate-pulse" />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSplash(false)}
+                  className="text-xs font-semibold text-amber-200/85 hover:text-amber-100 underline underline-offset-4 px-3 py-1.5 transition-colors"
+                >
+                  {isAr ? 'دخول مباشر' : 'Enter now'}
+                </button>
+              </div>
             </div>
-            <div className="space-y-2">
-              <h1 className="splash-element text-4xl font-extrabold font-serif text-amber-200 tracking-wide">
-                نور · {t.brandName}
-              </h1>
-              <p className="splash-element text-emerald-100 text-sm font-medium">{t.heroSubtitle}</p>
-            </div>
-            <div className="splash-element w-16 h-1 mx-auto rounded-full bg-amber-300/80" />
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Onboarding & Location Selector Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fadeIn">
-          <div className="noor-zakharef-frame relative w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-[28px] p-6 md:p-8 shadow-2xl text-[var(--noor-text)] space-y-5">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fadeIn"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.chooseLocTitle}
+          onClick={() => {
+            if (setupDone) setShowLocationModal(false);
+          }}
+        >
+          <div
+            className="noor-zakharef-frame noor-scroll-contain relative w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-[28px] p-6 md:p-8 shadow-2xl text-[var(--noor-text)] space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
             <CornerZakharefSVG position="tl" className="absolute top-[6px] left-[6px] w-9 h-9 text-[var(--noor-gold)] opacity-80" />
             <CornerZakharefSVG position="tr" className="absolute top-[6px] right-[6px] w-9 h-9 text-[var(--noor-gold)] opacity-80" />
 
@@ -1312,7 +1524,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setLang('en')}
-                className={`min-h-[52px] p-4 rounded-2xl border-2 transition-all text-left ${
+                className={`min-h-[52px] p-4 rounded-2xl border-2 transition-all text-left active:scale-[0.985] ${
                   lang === 'en'
                     ? 'border-[var(--noor-gold)] bg-[var(--noor-surface-muted)] shadow-sm'
                     : 'border-[var(--noor-hairline-strong)] bg-[var(--noor-surface)] opacity-80 hover:opacity-100'
@@ -1324,7 +1536,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setLang('ar')}
-                className={`min-h-[52px] p-4 rounded-2xl border-2 transition-all text-right ${
+                className={`min-h-[52px] p-4 rounded-2xl border-2 transition-all text-right active:scale-[0.985] ${
                   lang === 'ar'
                     ? 'border-[var(--noor-gold)] bg-[var(--noor-surface-muted)] shadow-sm'
                     : 'border-[var(--noor-hairline-strong)] bg-[var(--noor-surface)] opacity-80 hover:opacity-100'
@@ -1357,17 +1569,17 @@ export default function App() {
               )}
 
               <div className="relative">
-                <Search className="w-4 h-4 absolute top-1/2 -translate-y-1/2 left-3.5 text-[var(--noor-text-muted)]" />
+                <Search className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--noor-text-muted)] pointer-events-none" />
                 <input
                   type="search"
                   value={cityFilter}
                   onChange={(e) => setCityFilter(e.target.value)}
                   placeholder={t.searchCityPlaceholder}
-                  className="noor-input w-full pl-10 pr-4 py-2.5 rounded-xl text-sm placeholder-[var(--noor-text-muted)]"
+                  className="noor-input w-full ps-10 pe-4 py-2.5 rounded-xl text-sm placeholder-[var(--noor-text-muted)]"
                 />
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-1">
+              <div className="noor-scroll-contain grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto pe-1">
                 {filteredPresetCities.map((c) => {
                   const isCurrent = location.city === c.city;
                   return (
@@ -1375,7 +1587,7 @@ export default function App() {
                       key={`${c.city}-${c.countryCode}`}
                       type="button"
                       onClick={() => handleSaveLocation(cityToLocation(c))}
-                      className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold text-start transition-colors ${
+                      className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold text-start transition-colors active:scale-[0.98] ${
                         isCurrent
                           ? 'btn-noor-primary font-bold'
                           : 'bg-[var(--noor-surface-muted)] border-[var(--noor-hairline-strong)] text-[var(--noor-text)] hover:border-[var(--noor-gold)]'
@@ -1391,7 +1603,7 @@ export default function App() {
                     key={`rc-${idx}`}
                     type="button"
                     onClick={() => handleSaveLocation(rc)}
-                    className="min-h-[44px] px-3 py-2 rounded-xl border border-[var(--noor-gold)] bg-[var(--noor-surface-muted)] text-[var(--noor-text)] text-xs font-semibold text-start"
+                    className="min-h-[44px] px-3 py-2 rounded-xl border border-[var(--noor-gold)] bg-[var(--noor-surface-muted)] text-[var(--noor-text)] text-xs font-semibold text-start active:scale-[0.98]"
                   >
                     <div className="truncate">{rc.city}</div>
                     <div className="text-[11px] opacity-75 truncate">{rc.country}</div>
@@ -1415,12 +1627,17 @@ export default function App() {
 
       {/* Slide-Over Categorized Command Drawer (Desktop & Mobile Quick Launch) */}
       {mobileDrawerOpen && (
-        <div className="fixed inset-0 z-40 flex">
+        <div
+          className="fixed inset-0 z-40 flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label={isAr ? 'قائمة خدمات نور' : 'Noor Services Drawer'}
+        >
           <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm animate-fadeIn"
             onClick={() => setMobileDrawerOpen(false)}
           />
-          <aside className="relative z-10 w-72 max-w-[85vw] h-full bg-[var(--noor-surface)] border-e-2 border-[var(--noor-gold-border)] p-4 overflow-y-auto space-y-4 shadow-2xl">
+          <aside className="animate-drawer-in noor-scroll-contain relative z-10 w-80 max-w-[86vw] h-full bg-[var(--noor-surface)] border-e-2 border-[var(--noor-gold-border)] p-4 overflow-y-auto space-y-4 shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-[var(--noor-gold-border)]/45">
               <div>
                 <div className="font-serif text-xl font-bold text-[var(--noor-accent)]">
@@ -1437,23 +1654,58 @@ export default function App() {
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {/* Quick Appearance, Night & Language Strip for Mobile */}
+            <div className="sm:hidden grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-[var(--noor-surface-muted)] border border-[var(--noor-gold-border)]/45">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileDrawerOpen(false);
+                  setStyleModalOpen(true);
+                }}
+                className="min-h-[42px] px-2 rounded-xl text-[11px] font-bold text-[var(--noor-text)] hover:bg-[var(--noor-surface)] flex items-center justify-center gap-1.5 active:scale-95 transition-all"
+              >
+                <Palette className="w-3.5 h-3.5 text-[var(--noor-gold)]" />
+                <span>{isAr ? 'المظهر' : 'Style'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDarkMode(!darkMode)}
+                className="min-h-[42px] px-2 rounded-xl text-[11px] font-bold text-[var(--noor-text)] hover:bg-[var(--noor-surface)] flex items-center justify-center gap-1.5 active:scale-95 transition-all"
+              >
+                {darkMode ? (
+                  <Sun className="w-3.5 h-3.5 text-[var(--noor-gold)]" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 text-[var(--noor-gold)]" />
+                )}
+                <span>{darkMode ? (isAr ? 'نهاري' : 'Light') : isAr ? 'ليلي' : 'Night'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}
+                className="min-h-[42px] px-2 rounded-xl text-[11px] font-bold text-[var(--noor-text)] hover:bg-[var(--noor-surface)] flex items-center justify-center active:scale-95 transition-all"
+              >
+                {lang === 'en' ? 'العربية' : 'English'}
+              </button>
+            </div>
+
             {renderSidebarNav()}
           </aside>
         </div>
       )}
 
       {/* Main Content Shell */}
-      <div className="flex-1 min-w-0 flex flex-col pb-20 lg:pb-10">
+      <div className="flex-1 min-w-0 flex flex-col pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-10">
         {/* Refined 3-Zone Architectural Top Bar with Burnished Gold Filigree Edge */}
         {!(activeTab === 'quran-read' && quranFocusMode) && (
           <header className="sticky top-0 z-30 noor-glass border-b-2 border-[var(--noor-gold-border)]">
             <div className="max-w-6xl mx-auto px-3 sm:px-4 md:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
-              {/* Zone 1: Single-line Brand Wordmark (+ Subtle Drawer Trigger) */}
-              <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink-0">
+              {/* Zone 1: Single-line Brand Wordmark (+ Spacious Drawer Trigger) */}
+              <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
                 <button
                   type="button"
                   onClick={() => setMobileDrawerOpen(true)}
-                  className="min-h-[36px] min-w-[36px] rounded-xl text-[var(--noor-text)] hover:bg-[var(--noor-surface-muted)] flex items-center justify-center transition-colors shrink-0"
+                  className="min-h-[40px] min-w-[40px] rounded-xl text-[var(--noor-text)] hover:bg-[var(--noor-surface-muted)] flex items-center justify-center transition-colors shrink-0 active:scale-95"
                   aria-label="Open all services drawer"
                 >
                   <Menu className="w-4 h-4" />
@@ -1461,17 +1713,14 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => navigateTab('home')}
-                  className="font-editorial text-lg sm:text-xl md:text-2xl font-bold tracking-tight text-[var(--noor-accent)] whitespace-nowrap shrink-0 flex items-center gap-1.5 sm:gap-2"
+                  className="font-editorial text-lg sm:text-xl md:text-2xl font-bold tracking-tight text-[var(--noor-accent)] whitespace-nowrap shrink-0 flex items-center gap-2"
                 >
-                  <svg viewBox="0 0 24 24" className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--noor-gold)] shrink-0" aria-hidden="true">
-                    <polygon
-                      points="12,2 14.7,9.3 22,12 14.7,14.7 12,22 9.3,14.7 2,12 9.3,9.3"
-                      fill="currentColor"
-                      fillOpacity="0.22"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                    />
-                  </svg>
+                  <img
+                    src="/icons/icon-192.png"
+                    alt=""
+                    aria-hidden="true"
+                    className="w-7 h-7 rounded-lg object-cover border border-[var(--noor-gold-border)] shrink-0 shadow-sm"
+                  />
                   <span className="sm:hidden">{t.brandName}</span>
                   <span className="hidden sm:inline">نور · {t.brandName}</span>
                 </button>
@@ -1496,26 +1745,35 @@ export default function App() {
                       onClick={() => navigateTab(nav.id)}
                       className={`relative py-1 whitespace-nowrap shrink-0 transition-colors ${
                         isActive
-                          ? 'text-emerald-950 dark:text-amber-200 font-semibold'
-                          : 'text-stone-600 dark:text-stone-300 hover:text-stone-950 dark:hover:text-white'
+                          ? 'text-[var(--noor-accent)] font-semibold'
+                          : 'text-[var(--noor-text-muted)] hover:text-[var(--noor-text)]'
                       }`}
                     >
                       {nav.label}
                       {isActive && (
-                        <span className="absolute inset-x-0 -bottom-1 h-[1.5px] bg-emerald-800 dark:bg-amber-400" />
+                        <span className="absolute inset-x-0 -bottom-1 h-[2px] rounded-full bg-[var(--noor-gold)]" />
                       )}
                     </button>
                   );
                 })}
               </nav>
 
-              {/* Zone 3: Unified Utility Strip + 1 Primary Location Action */}
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
-                <div className="flex items-center rounded-xl border border-[var(--noor-gold-border)] bg-[var(--noor-surface)] divide-x rtl:divide-x-reverse divide-[color:var(--noor-gold-border)]/45 overflow-hidden">
+              {/* Zone 3: Roomy Mobile Actions + Desktop Utility Strip */}
+              <div className="flex items-center gap-2 shrink-0 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setCommandOpen(true)}
+                  className="sm:hidden min-h-[40px] min-w-[40px] rounded-xl border border-[var(--noor-gold-border)] bg-[var(--noor-surface)] text-[var(--noor-text)] hover:bg-[var(--noor-surface-muted)] flex items-center justify-center transition-colors active:scale-95"
+                  aria-label={isAr ? 'بحث سريع' : 'Quick Search'}
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+
+                <div className="hidden sm:flex items-center rounded-xl border border-[var(--noor-gold-border)] bg-[var(--noor-surface)] divide-x rtl:divide-x-reverse divide-[color:var(--noor-gold-border)]/45 overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setCommandOpen(true)}
-                    className="min-h-[34px] min-w-[32px] sm:min-w-[34px] md:px-2.5 text-[var(--noor-text)] hover:bg-[var(--noor-surface-muted)] flex items-center justify-center gap-1.5 transition-colors"
+                    className="min-h-[36px] min-w-[36px] md:px-2.5 text-[var(--noor-text)] hover:bg-[var(--noor-surface-muted)] flex items-center justify-center gap-1.5 transition-colors"
                     aria-label={isAr ? 'بحث سريع' : 'Quick Search'}
                     title={isAr ? 'بحث سريع (/)' : 'Quick Search (/)'}
                   >
@@ -1526,7 +1784,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setStyleModalOpen(true)}
-                    className="min-h-[34px] min-w-[32px] sm:min-w-[34px] text-[var(--noor-gold)] hover:bg-[var(--noor-surface-muted)] flex items-center justify-center transition-colors"
+                    className="min-h-[36px] min-w-[36px] text-[var(--noor-gold)] hover:bg-[var(--noor-surface-muted)] flex items-center justify-center transition-colors"
                     aria-label={isAr ? 'مظهر التطبيق' : 'Visual Style'}
                     title={isAr ? 'مظهر التطبيق والألوان' : 'Sanctuary Style & Palette'}
                   >
@@ -1536,7 +1794,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setDarkMode(!darkMode)}
-                    className="min-h-[34px] min-w-[32px] sm:min-w-[34px] text-[var(--noor-gold)] hover:bg-[var(--noor-surface-muted)] flex items-center justify-center transition-colors"
+                    className="min-h-[36px] min-w-[36px] text-[var(--noor-gold)] hover:bg-[var(--noor-surface-muted)] flex items-center justify-center transition-colors"
                     aria-label="Toggle Theme"
                   >
                     {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
@@ -1545,7 +1803,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}
-                    className="min-h-[34px] px-2 sm:px-2.5 text-[11px] sm:text-xs font-semibold text-[var(--noor-text)] hover:bg-[var(--noor-surface-muted)] whitespace-nowrap transition-colors"
+                    className="min-h-[36px] px-2.5 text-xs font-semibold text-[var(--noor-text)] hover:bg-[var(--noor-surface-muted)] whitespace-nowrap transition-colors"
                   >
                     {lang === 'en' ? 'ع' : 'EN'}
                   </button>
@@ -1554,10 +1812,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setShowLocationModal(true)}
-                  className="btn-noor-primary btn-noor-shimmer btn-noor-arch min-h-[34px] sm:min-h-[36px] px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0"
+                  className="btn-noor-primary btn-noor-shimmer btn-noor-arch min-h-[40px] sm:min-h-[36px] px-3 sm:px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <MapPin className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span className="truncate max-w-[64px] sm:max-w-[104px]">{location.city}</span>
+                  <span className="truncate max-w-[88px] sm:max-w-[110px]">{location.city}</span>
                 </button>
               </div>
             </div>
@@ -1568,14 +1826,16 @@ export default function App() {
         <main className="max-w-6xl w-full mx-auto px-3 py-4 sm:p-4 md:p-6 space-y-5 sm:space-y-6 flex-1">
           {/* 15-Minute Pre-Prayer Voice Alert Banner */}
           {prePrayerBanner && (
-            <div className="p-4 rounded-2xl bg-amber-100 dark:bg-amber-950/70 border border-amber-400 text-amber-950 dark:text-amber-100 flex flex-wrap items-center justify-between gap-3 shadow-md animate-fadeIn">
+            <div className="p-4 rounded-2xl bg-[var(--noor-surface)] border-2 border-[var(--noor-gold)] text-[var(--noor-text)] flex flex-wrap items-center justify-between gap-3 shadow-md animate-fadeIn">
               <div className="flex items-center gap-3">
-                <BellRing className="w-5 h-5 text-amber-700 dark:text-amber-300 shrink-0" />
+                <span className="w-9 h-9 rounded-xl bg-[var(--noor-surface-muted)] border border-[var(--noor-gold-border)] text-[var(--noor-gold)] flex items-center justify-center shrink-0">
+                  <BellRing className="w-4 h-4" />
+                </span>
                 <div>
-                  <div dir="rtl" className="font-bold text-sm">
+                  <div dir="rtl" className="font-bold text-sm text-[var(--noor-text)]">
                     {`متبقي ${prePrayerBanner.minsLeft} دقيقة على أذان ${I18N.ar.prayers[prePrayerBanner.prayerKey]}`}
                   </div>
-                  <div className="text-xs opacity-85 tabular-nums">
+                  <div className="text-xs text-[var(--noor-text-muted)] tabular-nums">
                     {prePrayerBanner.prayerTimeStr} · {location.city}
                     {!isAr &&
                       ` · ${prePrayerBanner.minsLeft}m remaining until ${I18N.en.prayers[prePrayerBanner.prayerKey]}`}
@@ -1586,7 +1846,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => playPrePrayerAlertAudio(prePrayerBanner.prayerKey)}
-                  className="min-h-[36px] px-3 py-1 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold flex items-center gap-1"
+                  className="btn-noor-primary min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5"
                 >
                   <Volume2 className="w-3.5 h-3.5" />
                   <span>{isAr ? 'تشغيل التنبيه' : 'Play Alert'}</span>
@@ -1597,7 +1857,7 @@ export default function App() {
                     stopPrePrayerAlertAudio();
                     setPrePrayerBanner(null);
                   }}
-                  className="min-h-[36px] px-3 py-1 rounded-xl bg-amber-400 text-emerald-950 text-xs font-bold"
+                  className="btn-noor-secondary min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold"
                 >
                   {isAr ? 'حسناً' : 'Dismiss'}
                 </button>
@@ -1607,16 +1867,18 @@ export default function App() {
 
           {/* 30-Minute Post-Athan Prayer Check-in Banner */}
           {postCheckinBanner && (
-            <div className="p-4 rounded-2xl bg-emerald-900 text-white border border-amber-400/50 flex flex-wrap items-center justify-between gap-4 shadow-lg animate-fadeIn">
+            <div className="p-4 rounded-2xl bg-[var(--noor-surface)] border-2 border-[var(--noor-gold)] text-[var(--noor-text)] flex flex-wrap items-center justify-between gap-4 shadow-lg animate-fadeIn">
               <div className="flex items-center gap-3">
-                <CheckCircle2 className="w-6 h-6 text-amber-300 shrink-0" />
+                <span className="w-10 h-10 rounded-xl bg-[var(--noor-accent)] text-[var(--noor-accent-contrast)] flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-5 h-5" />
+                </span>
                 <div>
                   <div className="font-bold text-base">
                     {isAr
                       ? `هل صليت ${t.prayers[postCheckinBanner.prayerKey]}؟`
                       : `Did you pray ${t.prayers[postCheckinBanner.prayerKey]}?`}
                   </div>
-                  <div className="text-xs text-emerald-100">
+                  <div className="text-xs text-[var(--noor-text-muted)]">
                     {isAr
                       ? 'اضغط «صليتُ» لتسجيل الصلاة مباشرة في متابع الصلوات اليومي.'
                       : 'Tap Prayed to check this prayer off in your Worship Prayer Tracker.'}
@@ -1627,7 +1889,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => markPrayerAsPrayed(postCheckinBanner.prayerKey)}
-                  className="min-h-[42px] px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 font-bold text-xs flex items-center gap-1.5 shadow-sm"
+                  className="btn-noor-primary btn-noor-shimmer min-h-[42px] px-5 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>{isAr ? 'نعم، صليتُ' : 'Prayed'}</span>
@@ -1635,7 +1897,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setPostCheckinBanner(null)}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold"
+                  className="btn-noor-secondary min-h-[42px] px-4 py-2 rounded-xl text-xs font-semibold"
                 >
                   {isAr ? 'لاحقاً' : 'Later'}
                 </button>
@@ -1684,33 +1946,8 @@ export default function App() {
                 prayerNames={t.prayers}
               />
 
-              {/* Curatorial 2x2 Illuminated Zakharef Gallery Grid (4 Core Pillars) */}
-              <section className="noor-zakharef-frame relative rounded-[24px] sm:rounded-[28px] overflow-hidden">
-                <GirihLatticePattern
-                  id="home-pillars-girih"
-                  className="opacity-[0.03] dark:opacity-[0.045] text-[var(--noor-gold)]"
-                />
-                <div
-                  className="pointer-events-none absolute inset-[5px] sm:inset-[7px] rounded-[19px] sm:rounded-[21px] border border-[var(--noor-gold-border)] opacity-55 z-10"
-                  aria-hidden="true"
-                />
-                <CornerZakharefSVG
-                  position="tl"
-                  className="absolute top-[5px] left-[5px] sm:top-[7px] sm:left-[7px] w-8 h-8 sm:w-10 sm:h-10 text-[var(--noor-gold)] opacity-80 z-10"
-                />
-                <CornerZakharefSVG
-                  position="tr"
-                  className="absolute top-[5px] right-[5px] sm:top-[7px] sm:right-[7px] w-8 h-8 sm:w-10 sm:h-10 text-[var(--noor-gold)] opacity-80 z-10"
-                />
-                <CornerZakharefSVG
-                  position="bl"
-                  className="absolute bottom-[5px] left-[5px] sm:bottom-[7px] sm:left-[7px] w-8 h-8 sm:w-10 sm:h-10 text-[var(--noor-gold)] opacity-80 z-10"
-                />
-                <CornerZakharefSVG
-                  position="br"
-                  className="absolute bottom-[5px] right-[5px] sm:bottom-[7px] sm:right-[7px] w-8 h-8 sm:w-10 sm:h-10 text-[var(--noor-gold)] opacity-80 z-10"
-                />
-
+              {/* Curatorial 2x2 Architectural Gallery Grid (Calmer Hierarchy Below Hero) */}
+              <section className="noor-surface relative rounded-[24px] overflow-hidden border-[var(--noor-gold-border)]/75">
                 <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2">
                   {[
                     {
@@ -1754,7 +1991,7 @@ export default function App() {
                       key={card.id}
                       type="button"
                       onClick={() => navigateTab(card.id)}
-                      className={`group relative p-5 sm:p-7 md:p-8 text-start flex flex-col justify-between gap-4 sm:gap-5 hover:bg-[var(--noor-surface-muted)]/75 transition-all active:scale-[0.995] border-[color:var(--noor-gold-border)]/40 ${
+                      className={`group relative p-5 sm:p-6 md:p-7 text-start flex flex-col justify-between gap-4 sm:gap-5 hover:bg-[var(--noor-surface-muted)]/75 transition-all active:scale-[0.99] border-[color:var(--noor-gold-border)]/35 ${
                         i < 3 ? 'border-b' : ''
                       } ${i < 2 ? 'sm:border-b' : 'sm:border-b-0'} ${
                         i % 2 === 0 ? 'sm:border-e' : ''
@@ -1772,7 +2009,7 @@ export default function App() {
 
                       <div className="flex items-end justify-between gap-3 w-full">
                         <div className="min-w-0 space-y-1">
-                          <div className="font-editorial text-xl md:text-[23px] font-bold text-[var(--noor-text)] leading-snug">
+                          <div className="font-editorial text-xl md:text-[22px] font-bold text-[var(--noor-text)] leading-snug">
                             {isAr ? card.titleAr : card.titleEn}
                           </div>
                           <div className="text-xs text-[var(--noor-text-muted)] line-clamp-2 leading-relaxed">
@@ -1792,71 +2029,66 @@ export default function App() {
                 </div>
               </section>
 
-              {/* Ramadan 2027 Imsakiyah Feature Strip */}
-              <button
-                type="button"
-                onClick={() => navigateTab('ramadan')}
-                className="group relative w-full min-h-[66px] px-4 sm:px-7 py-4 rounded-[22px] sm:rounded-[24px] bg-gradient-to-r from-[#07261a] via-[#0e3c2a] to-[#07261a] text-white border-2 border-[var(--noor-gold-border)] hover:border-[var(--noor-gold)] shadow-md flex items-center justify-between gap-3 sm:gap-4 transition-all active:scale-[0.995]"
-              >
-                <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-                  <span className="w-10 h-10 rounded-2xl bg-amber-400 text-emerald-950 flex items-center justify-center shrink-0">
-                    <Moon className="w-4 h-4" />
-                  </span>
-                  <div className="text-start min-w-0">
-                    <div className="font-editorial text-base sm:text-lg font-bold text-amber-200 truncate">
-                      {isAr ? 'إمساكية رمضان ٢٠٢٧ (١٤٤٨ هـ)' : 'Ramadan 2027 Imsakiyah (1448 AH)'}
-                    </div>
-                    <div className="text-[11px] sm:text-xs text-emerald-100/85 truncate">
-                      {isAr
-                        ? `مواعيد الإمساك والفجر والإفطار والصلوات الخمس لشهر رمضان كاملاً — ${location.city}`
-                        : `Full 30-day Suhoor, Imsak, Maghrib Iftar & 5 daily prayers for ${location.city}`}
+              {/* Ramadan 2027 Imsakiyah & Full Directory Strips */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <button
+                  type="button"
+                  onClick={() => navigateTab('ramadan')}
+                  className="noor-surface group relative w-full min-h-[68px] px-4 sm:px-6 py-4 rounded-[22px] border-[var(--noor-gold-border)]/75 hover:border-[var(--noor-gold)] flex items-center justify-between gap-3 transition-all active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <span className="btn-noor-primary w-10 h-10 rounded-2xl flex items-center justify-center shrink-0">
+                      <Moon className="w-4 h-4" />
+                    </span>
+                    <div className="text-start min-w-0">
+                      <div className="font-editorial text-base sm:text-lg font-bold text-[var(--noor-text)] truncate">
+                        {isAr ? 'إمساكية رمضان ٢٠٢٧ (١٤٤٨ هـ)' : 'Ramadan 2027 Imsakiyah'}
+                      </div>
+                      <div className="text-[11px] sm:text-xs text-[var(--noor-text-muted)] truncate">
+                        {isAr
+                          ? `مواعيد الإمساك والفجر والإفطار — ${location.city}`
+                          : `30-day Suhoor, Imsak & Iftar · ${location.city}`}
+                      </div>
                     </div>
                   </div>
-                </div>
-                <span className="px-3 sm:px-4 py-2 rounded-xl bg-amber-400/20 border border-amber-300/45 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                  <span>{isAr ? 'عرض الإمساكية' : 'Open Schedule'}</span>
                   <ArrowRight
-                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                    className={`w-4 h-4 text-[var(--noor-gold)] shrink-0 transition-transform duration-200 ${
                       isAr
                         ? 'rotate-180 group-hover:-translate-x-1'
                         : 'group-hover:translate-x-1'
                     }`}
                   />
-                </span>
-              </button>
+                </button>
 
-              {/* Illuminated Architectural Directory Strip ("More" Button) */}
-              <button
-                type="button"
-                onClick={() => navigateTab('more')}
-                className="noor-zakharef-frame group relative w-full min-h-[66px] px-4 sm:px-7 py-4 rounded-[22px] sm:rounded-[24px] hover:border-[var(--noor-gold)] flex items-center justify-between gap-3 sm:gap-4 transition-all active:scale-[0.995]"
-              >
-                <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-                  <span className="btn-noor-primary w-10 h-10 rounded-2xl flex items-center justify-center shrink-0">
-                    <LayoutGrid className="w-4 h-4" />
-                  </span>
-                  <div className="text-start min-w-0">
-                    <div className="font-editorial text-base sm:text-lg md:text-xl font-bold text-[var(--noor-text)] truncate">
-                      {isAr ? 'دليل الخدمات الإسلامية الكامل' : 'More Islamic Services'}
-                    </div>
-                    <div className="text-[11px] sm:text-xs text-[var(--noor-text-muted)] truncate">
-                      {isAr
-                        ? 'القراء الـ١٧ · الأحاديث · المساجد القريبة · القبلة · الحج · ركن الأطفال'
-                        : '17 Reciters · Hadith · Nearby Mosques · Qibla · Hajj · Kids Corner'}
+                <button
+                  type="button"
+                  onClick={() => navigateTab('more')}
+                  className="noor-surface group relative w-full min-h-[68px] px-4 sm:px-6 py-4 rounded-[22px] border-[var(--noor-gold-border)]/75 hover:border-[var(--noor-gold)] flex items-center justify-between gap-3 transition-all active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <span className="w-10 h-10 rounded-2xl border border-[var(--noor-gold-border)] bg-[var(--noor-surface-muted)] text-[var(--noor-gold)] flex items-center justify-center shrink-0">
+                      <LayoutGrid className="w-4 h-4" />
+                    </span>
+                    <div className="text-start min-w-0">
+                      <div className="font-editorial text-base sm:text-lg font-bold text-[var(--noor-text)] truncate">
+                        {isAr ? 'دليل الخدمات الإسلامية الكامل' : 'More Islamic Services'}
+                      </div>
+                      <div className="text-[11px] sm:text-xs text-[var(--noor-text-muted)] truncate">
+                        {isAr
+                          ? 'القراء الـ١٧ · الأحاديث · المساجد · القبلة · الحج · الأطفال'
+                          : '17 Reciters · Hadith · Mosques · Qibla · Hajj · Kids'}
+                      </div>
                     </div>
                   </div>
-                </div>
-                <span className="btn-noor-secondary btn-noor-arch px-3 sm:px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                  <span>{isAr ? 'تصفح' : 'More'}</span>
                   <ArrowRight
-                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                    className={`w-4 h-4 text-[var(--noor-gold)] shrink-0 transition-transform duration-200 ${
                       isAr
                         ? 'rotate-180 group-hover:-translate-x-1'
                         : 'group-hover:translate-x-1'
                     }`}
                   />
-                </span>
-              </button>
+                </button>
+              </div>
             </div>
           )}
 
@@ -2075,13 +2307,13 @@ export default function App() {
               patternId="names-page-girih"
             >
               <div className="relative max-w-md">
-                <Search className="w-4 h-4 absolute top-1/2 -translate-y-1/2 left-3.5 text-[var(--noor-text-muted)]" />
+                <Search className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5 text-[var(--noor-text-muted)] pointer-events-none" />
                 <input
                   type="search"
                   value={namesSearch}
                   onChange={(e) => setNamesSearch(e.target.value)}
                   placeholder={isAr ? 'ابحث في أسماء الله الحسنى...' : 'Search 99 Names of Allah...'}
-                  className="noor-input w-full pl-10 pr-4 py-2.5 rounded-xl text-sm placeholder-[var(--noor-text-muted)]"
+                  className="noor-input w-full ps-10 pe-4 py-2.5 rounded-xl text-sm placeholder-[var(--noor-text-muted)]"
                 />
               </div>
 
@@ -2091,21 +2323,18 @@ export default function App() {
                   return (
                     <div
                       key={entry.transliteration}
-                      className="relative overflow-hidden p-5 rounded-2xl bg-[var(--noor-surface-muted)] border border-[var(--noor-gold-border)]/55 space-y-2.5 transition-transform duration-200 hover:-translate-y-0.5 shadow-sm"
+                      className="relative overflow-hidden p-5 rounded-2xl bg-[var(--noor-surface-muted)] border border-[var(--noor-gold-border)]/60 hover:border-[var(--noor-gold)] space-y-2.5 transition-all duration-200 hover:-translate-y-0.5 shadow-sm"
                     >
-                      <GirihLatticePattern id={`names-girih-${origNumber}`} className="opacity-[0.055] text-[var(--noor-gold)]" />
-                      <CornerZakharefSVG position="tl" className="absolute top-1 left-1 w-6 h-6 text-[var(--noor-gold)] opacity-55" />
-                      <CornerZakharefSVG position="br" className="absolute bottom-1 right-1 w-6 h-6 text-[var(--noor-gold)] opacity-55" />
-                      <div className="relative flex items-center justify-between text-xs font-bold text-[var(--noor-gold)] tabular-nums">
+                      <div className="flex items-center justify-between text-xs font-bold text-[var(--noor-gold)] tabular-nums">
                         <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-[var(--noor-gold-border)] bg-[var(--noor-surface)]">
-                          {String(origNumber).padStart(2, '0')}
+                          {isAr ? toArabicIndic(origNumber) : String(origNumber).padStart(2, '0')}
                         </span>
                         <span className="tracking-wide text-[var(--noor-text)]">{entry.transliteration}</span>
                       </div>
-                      <div className="relative font-serif text-3xl font-bold text-center py-2 text-[var(--noor-accent)]">
+                      <div className="select-text font-serif text-3xl font-bold text-center py-2 text-[var(--noor-accent)]">
                         {entry.name}
                       </div>
-                      <div className="relative pt-2 border-t border-[var(--noor-gold-border)]/35 text-xs text-center text-[var(--noor-text-muted)] leading-relaxed">
+                      <div className="select-text pt-2 border-t border-[var(--noor-gold-border)]/35 text-xs text-center text-[var(--noor-text-muted)] leading-relaxed">
                         {entry.meaning}
                       </div>
                     </div>
@@ -2236,13 +2465,13 @@ export default function App() {
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-sm font-bold block">
+                    <label className="text-sm font-bold block text-[var(--noor-text)]">
                       {isAr ? 'طريقة حساب مواقيت الصلاة' : 'Prayer Calculation Method'}
                     </label>
                     <select
                       value={activeCalcMethod}
                       onChange={(e) => handleUpdateMethod(e.target.value as CalcMethodKey)}
-                      className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-stone-300 dark:border-emerald-700 bg-stone-50 dark:bg-[#1b382a] text-sm font-semibold text-stone-900 dark:text-white"
+                      className="noor-select w-full min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-semibold"
                     >
                       {CALC_METHODS.map((m) => (
                         <option key={m.key} value={m.key}>
@@ -2253,7 +2482,7 @@ export default function App() {
                   </div>
 
                   <div className="space-y-2">
-                    <div className="text-sm font-bold">
+                    <div className="text-sm font-bold text-[var(--noor-text)]">
                       {isAr ? 'المذهب الفقهي لصلاة العصر' : 'Asr Juristic Method'}
                     </div>
                     <div className="grid grid-cols-2 gap-3">
@@ -2262,10 +2491,10 @@ export default function App() {
                           key={m}
                           type="button"
                           onClick={() => handleUpdateMadhab(m)}
-                          className={`min-h-[44px] p-3 rounded-xl border text-sm font-bold transition-colors ${
+                          className={`min-h-[44px] p-3 rounded-xl border text-xs sm:text-sm font-bold transition-all active:scale-[0.98] ${
                             activeMadhab === m
-                              ? 'bg-amber-400 text-emerald-950 border-amber-500'
-                              : 'bg-stone-50 dark:bg-[#1b382a] border-stone-300 dark:border-emerald-700 text-stone-900 dark:text-white'
+                              ? 'btn-noor-primary'
+                              : 'bg-[var(--noor-surface-muted)] border-[var(--noor-hairline-strong)] text-[var(--noor-text)] hover:border-[var(--noor-gold)]'
                           }`}
                         >
                           {m === 'Shafi'
@@ -2283,30 +2512,55 @@ export default function App() {
 
                 <div className="space-y-4">
                   {/* Prayer Notifications, TTS & Live Athan Alerts */}
-                  <div className="p-4 rounded-2xl bg-stone-50 dark:bg-[#1b382a] border border-stone-200 dark:border-emerald-700/50 space-y-3">
+                  <div className="p-4 rounded-2xl bg-[var(--noor-surface-muted)] border border-[var(--noor-gold-border)]/50 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 font-bold text-sm">
-                        <Bell className="w-4 h-4 text-emerald-700 dark:text-amber-300" />
+                      <div className="flex items-center gap-2 font-bold text-sm text-[var(--noor-text)]">
+                        <Bell className="w-4 h-4 text-[var(--noor-gold)]" />
                         <span>{isAr ? 'التنبيهات الصوتية والأذان التلقائي' : 'Voice Alerts & Live Athan'}</span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={requestNotificationPermission}
-                        className="min-h-[36px] px-3 py-1 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold"
-                      >
-                        {notifPermission === 'granted'
-                          ? isAr
-                            ? 'الإشعارات مفعّلة'
-                            : 'Notifications Enabled'
-                          : isAr
-                          ? 'تفعيل إشعارات الجهاز'
-                          : 'Enable Device Notifications'}
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={requestNotificationPermission}
+                          className="btn-noor-primary min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold"
+                        >
+                          {notifPermission === 'granted'
+                            ? isAr
+                              ? 'الإشعارات مفعّلة ✓'
+                              : 'Notifications Enabled ✓'
+                            : notifPermission === 'denied'
+                            ? isAr
+                              ? 'محظورة — أعد المحاولة'
+                              : 'Blocked — Retry'
+                            : notifPermission === 'unsupported'
+                            ? isAr
+                              ? 'غير مدعومة هنا'
+                              : 'Unavailable Here'
+                            : isAr
+                            ? 'تفعيل إشعارات الجهاز'
+                            : 'Enable Notifications'}
+                        </button>
+                        {notifPermission === 'granted' && (
+                          <button
+                            type="button"
+                            onClick={sendTestNotification}
+                            className="btn-noor-secondary min-h-[36px] px-3 py-1 rounded-xl text-xs font-bold"
+                          >
+                            {isAr ? 'اختبار إشعار' : 'Send Test'}
+                          </button>
+                        )}
+                      </div>
                     </div>
 
+                    {notifFeedback && (
+                      <div className="p-2.5 rounded-xl bg-[var(--noor-surface)] border border-[var(--noor-gold-border)] text-xs text-[var(--noor-text)] leading-relaxed">
+                        {notifFeedback}
+                      </div>
+                    )}
+
                     <div className="space-y-2 text-xs">
-                      <label className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white dark:bg-[#142e22] border border-stone-200 dark:border-emerald-700/40 cursor-pointer">
-                        <span className="font-semibold">
+                      <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[var(--noor-surface)] border border-[var(--noor-hairline-strong)] cursor-pointer hover:border-[var(--noor-gold-border)] transition-colors">
+                        <span className="font-semibold text-[var(--noor-text)]">
                           {isAr
                             ? 'تنبيه صوتي مسجل قبل الأذان بـ ١٥ دقيقة'
                             : '15-Minute Pre-Prayer Recorded Arabic Voice Alert'}
@@ -2315,12 +2569,12 @@ export default function App() {
                           type="checkbox"
                           checked={preAlertEnabled}
                           onChange={(e) => setPreAlertEnabled(e.target.checked)}
-                          className="w-4 h-4 accent-emerald-700"
+                          className="w-4 h-4 accent-[var(--noor-gold)]"
                         />
                       </label>
 
-                      <label className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white dark:bg-[#142e22] border border-stone-200 dark:border-emerald-700/40 cursor-pointer">
-                        <span className="font-semibold">
+                      <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[var(--noor-surface)] border border-[var(--noor-hairline-strong)] cursor-pointer hover:border-[var(--noor-gold-border)] transition-colors">
+                        <span className="font-semibold text-[var(--noor-text)]">
                           {isAr
                             ? 'فتح شاشة الأذان التلقائية مع الصوت عند دخول الوقت'
                             : 'Auto-Play Full Live Athan Screen at Prayer Time'}
@@ -2329,12 +2583,12 @@ export default function App() {
                           type="checkbox"
                           checked={athanAutoEnabled}
                           onChange={(e) => setAthanAutoEnabled(e.target.checked)}
-                          className="w-4 h-4 accent-emerald-700"
+                          className="w-4 h-4 accent-[var(--noor-gold)]"
                         />
                       </label>
 
-                      <label className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white dark:bg-[#142e22] border border-stone-200 dark:border-emerald-700/40 cursor-pointer">
-                        <span className="font-semibold">
+                      <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[var(--noor-surface)] border border-[var(--noor-hairline-strong)] cursor-pointer hover:border-[var(--noor-gold-border)] transition-colors">
+                        <span className="font-semibold text-[var(--noor-text)]">
                           {isAr
                             ? 'تذكير المتابعة بعد الأذان بـ ٣٠ دقيقة (هل صليت؟)'
                             : '30-Minute Post-Athan Prayer Check-in ("Did you pray?")'}
@@ -2343,13 +2597,13 @@ export default function App() {
                           type="checkbox"
                           checked={postCheckinEnabled}
                           onChange={(e) => setPostCheckinEnabled(e.target.checked)}
-                          className="w-4 h-4 accent-emerald-700"
+                          className="w-4 h-4 accent-[var(--noor-gold)]"
                         />
                       </label>
                     </div>
 
                     <div className="space-y-2 pt-1">
-                      <div className="text-[11px] font-bold text-stone-600 dark:text-stone-300">
+                      <div className="text-[11px] font-bold text-[var(--noor-text-muted)]">
                         {isAr ? 'استماع وتجربة تنبيهات الصلوات الخمس (قبل الأذان بـ ١٥ دقيقة):' : 'Test 15-Minute Voice Alerts (All 5 Prayers):'}
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
@@ -2365,7 +2619,7 @@ export default function App() {
                               });
                               playPrePrayerAlertAudio(pKey);
                             }}
-                            className={`min-h-[38px] px-2 py-1.5 rounded-xl bg-white dark:bg-[#142e22] border border-emerald-700/40 dark:border-amber-400/40 text-[11px] font-bold text-emerald-900 dark:text-amber-200 hover:bg-emerald-50 dark:hover:bg-emerald-900/50 ${
+                            className={`btn-noor-secondary min-h-[38px] px-2 py-1.5 rounded-xl text-[11px] font-bold ${
                               idx === 4 ? 'col-span-2 sm:col-span-1' : ''
                             }`}
                           >
@@ -2386,7 +2640,7 @@ export default function App() {
                             prayerTimeStr: prayerState.timings[prayerState.nextObligatoryKey],
                           });
                         }}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 text-xs font-bold"
+                        className="btn-noor-primary btn-noor-shimmer min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold"
                       >
                         {isAr ? 'معاينة شاشة الأذان' : 'Preview Live Athan'}
                       </button>
@@ -2396,14 +2650,14 @@ export default function App() {
                         onClick={() =>
                           setPostCheckinBanner({ prayerKey: prayerState.currentObligatoryKey })
                         }
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl border border-emerald-700 dark:border-amber-400/50 text-xs font-bold text-emerald-900 dark:text-amber-200 hover:bg-emerald-50 dark:hover:bg-emerald-900/50"
+                        className="btn-noor-secondary min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold"
                       >
                         {isAr ? 'تجربة متابعة الصلاة' : 'Test Prayer Check-in'}
                       </button>
                     </div>
                   </div>
 
-                  <div className="text-sm font-bold">
+                  <div className="text-sm font-bold text-[var(--noor-text)]">
                     {isAr ? 'أصوات الأذان والمؤذن الافتراضي' : 'Athan Voice & Default Muadhin'}
                   </div>
                   <audio ref={athanAudioRef} onEnded={() => setPlayingAthanId(null)} className="hidden" />
@@ -2419,17 +2673,17 @@ export default function App() {
                       return (
                         <div
                           key={voice.id}
-                          className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
+                          className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 transition-colors ${
                             isSelected
-                              ? 'bg-amber-50/70 dark:bg-[#193b2c] border-amber-400'
-                              : 'bg-stone-50 dark:bg-[#1b382a] border-stone-200 dark:border-emerald-700/50'
+                              ? 'bg-[var(--noor-surface)] border-[var(--noor-gold)] ring-1 ring-[var(--noor-gold)]/30'
+                              : 'bg-[var(--noor-surface-muted)] border-[var(--noor-hairline-strong)]'
                           }`}
                         >
                           <div>
-                            <div className="font-bold text-sm">
+                            <div className="font-bold text-sm text-[var(--noor-text)]">
                               {isAr ? voice.nameAr : voice.nameEn}
                             </div>
-                            <div className="text-xs text-stone-600 dark:text-stone-300">
+                            <div className="text-xs text-[var(--noor-text-muted)]">
                               {isAr ? voice.nameEn : voice.nameAr}
                             </div>
                           </div>
@@ -2437,10 +2691,10 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => setSelectedAthanId(voice.id)}
-                              className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                              className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 ${
                                 isSelected
-                                  ? 'bg-amber-400 text-emerald-950 border-amber-500'
-                                  : 'bg-white dark:bg-[#142e22] border-stone-300 dark:border-emerald-700 text-stone-800 dark:text-stone-100'
+                                  ? 'btn-noor-primary'
+                                  : 'btn-noor-secondary'
                               }`}
                             >
                               {isSelected
@@ -2454,10 +2708,10 @@ export default function App() {
                             <button
                               type="button"
                               onClick={() => toggleAthanVoice(voice.id, voice.url)}
-                              className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                              className={`min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95 ${
                                 isPlaying
-                                  ? 'bg-amber-400 text-emerald-950'
-                                  : 'bg-emerald-800 hover:bg-emerald-900 text-white'
+                                  ? 'bg-[var(--noor-gold)] text-[var(--noor-accent-contrast)]'
+                                  : 'btn-noor-primary'
                               }`}
                             >
                               {isPlaying ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
@@ -2475,9 +2729,9 @@ export default function App() {
         </main>
 
         {/* Quiet Footer */}
-        <footer className="max-w-6xl w-full mx-auto px-4 md:px-6 pt-4 pb-6 text-center text-xs text-stone-600 dark:text-stone-300 space-y-1">
+        <footer className="max-w-6xl w-full mx-auto px-4 md:px-6 pt-4 pb-6 text-center text-xs text-[var(--noor-text-muted)] space-y-1">
           <p>{t.footerNote}</p>
-          <p className="font-semibold">{t.footerCopy}</p>
+          <p className="font-semibold text-[var(--noor-text)]">{t.footerCopy}</p>
         </footer>
       </div>
 
@@ -2529,15 +2783,19 @@ export default function App() {
         <MiniAudioPlayer lang={lang} onOpenPlayer={() => navigateTab('hear-quran')} />
       )}
 
-      {/* Native 4-Slot Mobile Bottom App Bar with Gold Crown Trim */}
+      {/* Native 5-Tab Mobile Bottom Thumb Bar with Safe-Area Support */}
       {!(activeTab === 'quran-read' && quranFocusMode) && (
-        <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 noor-glass border-t-2 border-[var(--noor-gold-border)]">
-          <div className="grid grid-cols-4 h-14 items-center">
+        <nav
+          aria-label={isAr ? 'التنقل السريع' : 'Mobile Navigation'}
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-30 noor-glass border-t-2 border-[var(--noor-gold-border)] pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_28px_-10px_rgba(4,20,13,0.28)]"
+        >
+          <div className="grid grid-cols-5 h-14 items-center">
             {[
-              { id: 'home' as TabId, label: t.navHome, icon: <Home className="w-5 h-5" /> },
-              { id: 'quran' as TabId, label: t.navQuran, icon: <BookOpen className="w-5 h-5" /> },
-              { id: 'worship' as TabId, label: t.navWorship, icon: <CheckSquare className="w-5 h-5" /> },
-              { id: 'more' as TabId, label: isAr ? 'المزيد' : 'More', icon: <LayoutGrid className="w-5 h-5" /> },
+              { id: 'home' as TabId, label: t.navHome, icon: <Home className="w-[18px] h-[18px]" /> },
+              { id: 'quran' as TabId, label: t.navQuran, icon: <BookOpen className="w-[18px] h-[18px]" /> },
+              { id: 'worship' as TabId, label: isAr ? 'الصلاة' : 'Prayer', icon: <CheckSquare className="w-[18px] h-[18px]" /> },
+              { id: 'athkar' as TabId, label: isAr ? 'الأذكار' : 'Athkar', icon: <Sparkles className="w-[18px] h-[18px]" /> },
+              { id: 'more' as TabId, label: isAr ? 'المزيد' : 'More', icon: <LayoutGrid className="w-[18px] h-[18px]" /> },
             ].map((nav) => {
               const active =
                 activeTab === nav.id ||
@@ -2545,20 +2803,21 @@ export default function App() {
                   (activeTab === 'quran-read' ||
                     activeTab === 'quran-search' ||
                     activeTab === 'quran-hifz' ||
-                    activeTab === 'hear-quran'));
+                    activeTab === 'hear-quran')) ||
+                (nav.id === 'athkar' && activeTab === 'ruqyah');
               return (
                 <button
                   key={nav.id}
                   type="button"
                   onClick={() => navigateTab(nav.id)}
-                  className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 transition-colors px-1 ${
+                  className={`relative min-h-[44px] h-full flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 px-1 ${
                     active
                       ? 'text-[var(--noor-accent)] font-bold'
-                      : 'text-[var(--noor-text-muted)]'
+                      : 'text-[var(--noor-text-muted)] hover:text-[var(--noor-text)]'
                   }`}
                 >
                   {active && (
-                    <span className="absolute top-0 inset-x-4 h-[2.5px] rounded-full bg-[var(--noor-gold)]" />
+                    <span className="absolute top-0 inset-x-3 h-[2.5px] rounded-full bg-[var(--noor-gold)]" />
                   )}
                   {nav.icon}
                   <span className="text-[10px] leading-tight truncate max-w-full">{nav.label}</span>

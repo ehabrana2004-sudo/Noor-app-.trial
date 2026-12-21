@@ -1,4 +1,4 @@
-const CACHE_NAME = 'noor-offline-v8';
+const CACHE_NAME = 'noor-offline-v10';
 const STATIC_DATA_ASSETS = [
   '/manifest.json',
   '/icons/icon-192.png',
@@ -93,5 +93,19 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       .catch(() => caches.match(event.request))
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client) return client.focus();
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow('/');
+      }
+    })
   );
 });

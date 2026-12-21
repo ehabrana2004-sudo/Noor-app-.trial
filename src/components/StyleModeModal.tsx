@@ -87,6 +87,15 @@ export default function StyleModeModal({
   darkMode,
   onToggleDarkMode,
 }: Props) {
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
   const isAr = lang === 'ar';
 
@@ -94,9 +103,12 @@ export default function StyleModeModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fadeIn"
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={isAr ? 'مظهر التطبيق والأجواء' : 'Sanctuary Style and Atmosphere'}
     >
       <div
-        className="noor-zakharef-frame relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-[28px] p-6 md:p-8 space-y-5 text-[var(--noor-text)]"
+        className="noor-zakharef-frame noor-scroll-contain relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-[28px] p-6 md:p-8 space-y-5 text-[var(--noor-text)]"
         onClick={(e) => e.stopPropagation()}
       >
         <CornerZakharefSVG

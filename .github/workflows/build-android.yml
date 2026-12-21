@@ -26,7 +26,7 @@ jobs:
       - name: Install dependencies & Capacitor Android
         run: |
           npm install
-          npm install --no-save @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0
+          npm install --no-save @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0 @capacitor/splash-screen@^7.0.0 @capacitor/status-bar@^7.0.0 @capacitor/local-notifications@^7.0.0
 
       - name: Build web bundle
         run: npm run build
@@ -39,8 +39,13 @@ jobs:
             const manifestPath = "android/app/src/main/AndroidManifest.xml";
             let xml = fs.readFileSync(manifestPath, "utf8");
             const perms = [
+              "android.permission.INTERNET",
               "android.permission.ACCESS_FINE_LOCATION",
               "android.permission.ACCESS_COARSE_LOCATION",
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.VIBRATE",
+              "android.permission.RECEIVE_BOOT_COMPLETED",
+              "android.permission.SCHEDULE_EXACT_ALARM",
               "android.permission.WAKE_LOCK"
             ];
             for (const p of perms) {
@@ -54,7 +59,22 @@ jobs:
             if (fs.existsSync(bgPath)) {
               fs.writeFileSync(bgPath, `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#062116</color>\n</resources>\n`);
             }
+
+            const stylesPath = "android/app/src/main/res/values/styles.xml";
+            if (fs.existsSync(stylesPath)) {
+              let styles = fs.readFileSync(stylesPath, "utf8");
+              if (!styles.includes("statusBarColor")) {
+                styles = styles.replace(
+                  /<style name="AppTheme\.NoActionBar"[^>]*>/,
+                  "$&\n        <item name=\"android:windowBackground\">#062116</item>\n        <item name=\"android:statusBarColor\">#0b3b27</item>\n        <item name=\"android:navigationBarColor\">#062116</item>"
+                );
+              }
+              fs.writeFileSync(stylesPath, styles, "utf8");
+            }
           '
+          find android/app/src/main/res -name 'splash.*' -delete
+          mkdir -p android/app/src/main/res/drawable
+          cp public/assets/aistudio/hero-mosque_b2626689.jpg android/app/src/main/res/drawable/splash.jpg
           for dir in android/app/src/main/res/mipmap-*; do
             [ -d "$dir" ] || continue
             [ -f "$dir/ic_launcher.png" ] && cp public/icons/icon-512.png "$dir/ic_launcher.png" || true

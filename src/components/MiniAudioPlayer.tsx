@@ -39,7 +39,7 @@ export default function MiniAudioPlayer({ lang, onOpenPlayer }: Props) {
 
   return (
     <div
-      className="fixed bottom-[64px] lg:bottom-5 inset-x-3 lg:inset-x-auto lg:end-6 lg:w-[420px] z-30 rounded-2xl noor-glass border-2 border-[var(--noor-gold-border)] shadow-2xl overflow-hidden animate-fadeIn"
+      className="fixed bottom-[calc(64px+env(safe-area-inset-bottom))] lg:bottom-5 inset-x-3 lg:inset-x-auto lg:end-6 lg:w-[420px] z-30 rounded-2xl noor-glass border-2 border-[var(--noor-gold-border)] shadow-2xl overflow-hidden animate-fadeIn"
       role="region"
       aria-label={isAr ? 'مشغل القرآن المصغر' : 'Persistent Quran Audio Bar'}
     >
@@ -86,7 +86,7 @@ export default function MiniAudioPlayer({ lang, onOpenPlayer }: Props) {
             className="min-h-[36px] min-w-[36px] rounded-xl flex items-center justify-center text-[var(--noor-text)] hover:bg-[var(--noor-surface-muted)] disabled:opacity-35"
             aria-label={isAr ? 'السورة السابقة' : 'Previous Surah'}
           >
-            <SkipBack className="w-4 h-4" />
+            <SkipBack className={`w-4 h-4 ${isAr ? 'rotate-180' : ''}`} />
           </button>
 
           <button
@@ -111,7 +111,7 @@ export default function MiniAudioPlayer({ lang, onOpenPlayer }: Props) {
             className="min-h-[36px] min-w-[36px] rounded-xl flex items-center justify-center text-[var(--noor-text)] hover:bg-[var(--noor-surface-muted)] disabled:opacity-35"
             aria-label={isAr ? 'السورة التالية' : 'Next Surah'}
           >
-            <SkipForward className="w-4 h-4" />
+            <SkipForward className={`w-4 h-4 ${isAr ? 'rotate-180' : ''}`} />
           </button>
 
           <button

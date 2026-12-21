@@ -2,7 +2,6 @@ import React from 'react';
 import { Check, Sparkles, Target, ArrowRight } from 'lucide-react';
 import { ObligatoryPrayerKey, PrayerScheduleKey } from '../utils/prayerEngine';
 import { Language } from '../types';
-import { CornerZakharefSVG } from './IslamicOrnament';
 
 interface Props {
   lang: Language;
@@ -68,28 +67,7 @@ export default function DailyTimelineCard({
   const dashOffset = circumference - (Math.min(100, khatmahPct) / 100) * circumference;
 
   return (
-    <section className="noor-zakharef-frame relative rounded-[26px] overflow-hidden">
-      <div
-        className="pointer-events-none absolute inset-[6px] rounded-[20px] border border-[var(--noor-gold-border)] opacity-55"
-        aria-hidden="true"
-      />
-      <CornerZakharefSVG
-        position="tl"
-        className="absolute top-[6px] left-[6px] w-8 h-8 text-[var(--noor-gold)] opacity-75"
-      />
-      <CornerZakharefSVG
-        position="tr"
-        className="absolute top-[6px] right-[6px] w-8 h-8 text-[var(--noor-gold)] opacity-75"
-      />
-      <CornerZakharefSVG
-        position="bl"
-        className="absolute bottom-[6px] left-[6px] w-8 h-8 text-[var(--noor-gold)] opacity-75"
-      />
-      <CornerZakharefSVG
-        position="br"
-        className="absolute bottom-[6px] right-[6px] w-8 h-8 text-[var(--noor-gold)] opacity-75"
-      />
-
+    <section className="noor-surface relative rounded-[24px] overflow-hidden border-[var(--noor-gold-border)]/75">
       <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 items-stretch">
         {/* Left: Connected 5-Prayer Milestone Rail */}
         <div className="lg:col-span-6 p-4 sm:p-6 md:p-7 space-y-4">
@@ -98,7 +76,11 @@ export default function DailyTimelineCard({
               {isAr ? 'متابعة الصلوات الخمس اليوم' : 'Today’s Prayer Flow'}
             </h2>
             <span className="text-xs font-mono font-bold text-[var(--noor-gold)] tabular-nums">
-              {doneCount}/5 {isAr ? 'مكتملة' : 'Prayed'}
+              {doneCount === 5
+                ? isAr
+                  ? '٥/٥ · تقبل الله'
+                  : '5/5 · Complete'
+                : `${doneCount}/5 ${isAr ? 'مكتملة' : 'Prayed'}`}
             </span>
           </div>
 
@@ -108,7 +90,7 @@ export default function DailyTimelineCard({
               aria-hidden="true"
             >
               <div
-                className="h-full bg-gradient-to-r from-[var(--noor-accent)] to-[var(--noor-gold)] transition-all duration-300"
+                className="absolute top-0 bottom-0 start-0 bg-gradient-to-r from-[var(--noor-accent)] to-[var(--noor-gold)] transition-all duration-300"
                 style={{ width: `${railProgressPct}%` }}
               />
             </div>
@@ -116,18 +98,23 @@ export default function DailyTimelineCard({
             <div className="grid grid-cols-5 gap-1 sm:gap-1.5 relative z-10">
               {OBLIGATORY_KEYS.map((pKey) => {
                 const checked = !!todayPrayers[pKey];
+                const isNext = nextPrayerKey === pKey && !checked;
                 return (
                   <button
                     key={pKey}
                     type="button"
                     onClick={() => onTogglePrayer(pKey)}
                     aria-pressed={checked}
-                    className="group min-h-[58px] px-0.5 sm:px-1 py-1.5 rounded-2xl flex flex-col items-center justify-center gap-1.5 text-center transition-all hover:bg-[var(--noor-surface-muted)] active:scale-[0.96]"
+                    className={`group min-h-[60px] px-0.5 sm:px-1 py-1.5 rounded-2xl flex flex-col items-center justify-center gap-1.5 text-center transition-all hover:bg-[var(--noor-surface-muted)] active:scale-[0.95] ${
+                      isNext ? 'bg-[var(--noor-surface-muted)]/70' : ''
+                    }`}
                   >
                     <span
                       className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all border ${
                         checked
-                          ? 'bg-[var(--noor-accent)] border-[var(--noor-gold)] text-[var(--noor-accent-contrast)] shadow-sm'
+                          ? 'bg-[var(--noor-accent)] border-[var(--noor-gold)] text-[var(--noor-accent-contrast)] shadow-sm scale-[1.03]'
+                          : isNext
+                          ? 'bg-[var(--noor-surface)] border-[var(--noor-gold)] ring-2 ring-[var(--noor-gold)]/35 text-transparent'
                           : 'bg-[var(--noor-surface)] border-[var(--noor-gold-border)] text-transparent group-hover:border-[var(--noor-gold)]'
                       }`}
                     >
@@ -137,6 +124,8 @@ export default function DailyTimelineCard({
                       className={`text-[10px] sm:text-[11px] leading-tight truncate w-full transition-colors ${
                         checked
                           ? 'font-bold text-[var(--noor-accent)]'
+                          : isNext
+                          ? 'font-bold text-[var(--noor-gold)]'
                           : 'font-medium text-[var(--noor-text-muted)]'
                       }`}
                     >
@@ -195,7 +184,7 @@ export default function DailyTimelineCard({
           <button
             type="button"
             onClick={onOpenAthkar}
-            className="p-6 flex items-center justify-between gap-3 text-start hover:bg-[var(--noor-surface-muted)]/75 transition-colors active:scale-[0.99]"
+            className="p-4 sm:p-6 flex items-center justify-between gap-3 text-start hover:bg-[var(--noor-surface-muted)]/75 transition-colors active:scale-[0.99]"
           >
             <div className="flex items-center gap-3 min-w-0">
               <span className="w-10 h-10 rounded-full border border-[var(--noor-gold-border)] bg-[var(--noor-surface-muted)] text-[var(--noor-gold)] flex items-center justify-center shrink-0">

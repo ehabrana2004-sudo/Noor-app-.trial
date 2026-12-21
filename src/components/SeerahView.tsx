@@ -261,12 +261,12 @@ export default function SeerahView({ lang, initialSection = 'seerah', onBack }: 
               ))}
             </div>
 
-            <div className="relative p-5 rounded-2xl bg-emerald-900 dark:bg-[#143225] border border-[var(--noor-gold-border)] text-white space-y-1.5 overflow-hidden">
+            <div className="relative p-5 rounded-2xl bg-[var(--noor-surface-muted)] border-2 border-[var(--noor-gold-border)] text-[var(--noor-text)] space-y-1.5 overflow-hidden">
               <CornerZakharefSVG position="bottom-right" className="w-8 h-8 opacity-65" />
-              <div className="relative z-10 text-xs font-bold text-amber-300">
+              <div className="relative z-10 text-xs font-bold text-[var(--noor-gold)]">
                 {isAr ? 'العبرة والدروس المستفادة' : 'Core Lesson & Reflection'}
               </div>
-              <p className="relative z-10 text-sm leading-relaxed text-emerald-50">
+              <p className="select-text relative z-10 text-sm leading-relaxed text-[var(--noor-text)]">
                 {isAr ? activeProphet.takeawayAr : activeProphet.takeawayEn}
               </p>
             </div>

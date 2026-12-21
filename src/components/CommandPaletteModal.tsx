@@ -107,6 +107,28 @@ export default function CommandPaletteModal({
     return searchQuranVerses(quranData, query, 5);
   }, [quranData, query]);
 
+  const handleQuickEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    if (matchedSurahs.length > 0 && q) {
+      onSelectSurah(matchedSurahs[0].number);
+      onClose();
+    } else if (matchedServices.length > 0) {
+      onSelectService(matchedServices[0].id);
+      onClose();
+    } else if (matchedVerses.length > 0) {
+      const v = matchedVerses[0];
+      if (onSelectVerse) onSelectVerse(v.surahNumber, v.ayahNumber);
+      else onSelectSurah(v.surahNumber);
+      onClose();
+    } else if (matchedProphets.length > 0) {
+      onSelectProphet();
+      onClose();
+    } else if (matchedNames.length > 0) {
+      onSelectNamesSearch(matchedNames[0].transliteration);
+      onClose();
+    }
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -138,6 +160,7 @@ export default function CommandPaletteModal({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleQuickEnter}
             placeholder={
               isAr
                 ? 'ابحث عن آية قرآنية، سورة، نبي، اسم من أسماء الله، أو قسم...'
@@ -156,7 +179,7 @@ export default function CommandPaletteModal({
         </div>
 
         {/* Results */}
-        <div className="relative z-10 max-h-[62vh] overflow-y-auto p-5 space-y-5">
+        <div className="noor-scroll-contain relative z-10 max-h-[62vh] overflow-y-auto p-5 space-y-5">
           {matchedServices.length > 0 && (
             <div className="space-y-2">
               <div className="px-2 text-[11px] font-bold text-[var(--noor-gold)]">
