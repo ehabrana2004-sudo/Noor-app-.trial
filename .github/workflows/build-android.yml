@@ -45,13 +45,17 @@ jobs:
               "android.permission.POST_NOTIFICATIONS",
               "android.permission.VIBRATE",
               "android.permission.RECEIVE_BOOT_COMPLETED",
-              "android.permission.SCHEDULE_EXACT_ALARM",
               "android.permission.WAKE_LOCK"
             ];
             for (const p of perms) {
               if (!xml.includes(p)) {
                 xml = xml.replace("<application", `    <uses-permission android:name=\"${p}\" />\n    <application`);
               }
+            }
+            if (xml.includes("android:allowBackup=\"true\"")) {
+              xml = xml.replace("android:allowBackup=\"true\"", "android:allowBackup=\"false\"");
+            } else if (!xml.includes("android:allowBackup=")) {
+              xml = xml.replace("<application", "<application\n        android:allowBackup=\"false\"");
             }
             fs.writeFileSync(manifestPath, xml, "utf8");
 
@@ -83,9 +87,50 @@ jobs:
           done
           npx cap sync android
 
+      - name: Configure Android version & optional release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/noor-upload-key.jks
+            export HAS_KEYSTORE="true"
+            echo "Release signing keystore decoded."
+          else
+            export HAS_KEYSTORE="false"
+            echo "No signing secrets found; building unsigned release AAB."
+          fi
+          node -e '
+            const fs = require("fs");
+            const gradlePath = "android/app/build.gradle";
+            let g = fs.readFileSync(gradlePath, "utf8");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const versionCode = Number(process.env.RUN_NUMBER || "1") || 1;
+            const versionName = pkg.version || "1.0.0";
+            g = g.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
+            g = g.replace(/versionName\s+"[^"]+"/, `versionName "${versionName}"`);
+            if (process.env.HAS_KEYSTORE === "true" && !g.includes("signingConfigs")) {
+              const signingBlock = `    signingConfigs {\n        release {\n            storeFile file("noor-upload-key.jks")\n            storePassword System.getenv("KEYSTORE_PASSWORD")\n            keyAlias System.getenv("KEY_ALIAS")\n            keyPassword System.getenv("KEY_PASSWORD") ?: System.getenv("KEYSTORE_PASSWORD")\n        }\n    }\n    buildTypes {`;
+              g = g.replace(/    buildTypes\s*\{/, signingBlock);
+              g = g.replace(/        release\s*\{/, "        release {\n            signingConfig signingConfigs.release");
+            }
+            fs.writeFileSync(gradlePath, g, "utf8");
+          '
+
       - name: Build Standalone APK & AAB
         working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew assembleDebug bundleRelease
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f android/app/noor-upload-key.jks
 
       - name: Upload Standalone APK
         uses: actions/upload-artifact@v4

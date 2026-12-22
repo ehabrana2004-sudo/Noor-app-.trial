@@ -13,17 +13,36 @@ interface Props {
 const KIDS_STARS_KEY = 'noor_kids_deeds_v1';
 
 function salahIllustration(scene: string) {
-  const poses: Record<string, string> = {
-    stand: '<path d="M200 110 L160 150 M200 110 L240 150"/>',
-    takbir: '<path d="M200 110 L165 65 M200 110 L235 65"/>',
-    standing: '<path d="M200 110 L190 145 M200 110 L210 145"/>',
-    bow: '<path d="M160 112 L225 112 M180 114 L178 144 M215 112 L220 144"/>',
-    rise: '<path d="M200 110 L160 145 M200 110 L240 145"/>',
-    sujud: '<path d="M170 165 L230 165 M176 166 L160 183 M222 166 L240 183"/><circle cx="157" cy="164" r="15"/>',
-    sit: '<path d="M198 110 L180 155 L220 155 L240 170 M185 155 L160 170"/>',
-    tashahhud: '<path d="M198 110 L180 155 L220 155 L240 170 M185 155 L160 170"/>',
-    salam: '<path d="M200 110 L190 145 M200 110 L210 145"/>',
-  };
+  let posePaths: React.ReactNode;
+  switch (scene) {
+    case 'takbir':
+      posePaths = <path d="M200 110 L165 65 M200 110 L235 65" />;
+      break;
+    case 'standing':
+    case 'salam':
+      posePaths = <path d="M200 110 L190 145 M200 110 L210 145" />;
+      break;
+    case 'bow':
+      posePaths = <path d="M160 112 L225 112 M180 114 L178 144 M215 112 L220 144" />;
+      break;
+    case 'rise':
+      posePaths = <path d="M200 110 L160 145 M200 110 L240 145" />;
+      break;
+    case 'sujud':
+      posePaths = (
+        <>
+          <path d="M170 165 L230 165 M176 166 L160 183 M222 166 L240 183" />
+          <circle cx="157" cy="164" r="15" />
+        </>
+      );
+      break;
+    case 'sit':
+    case 'tashahhud':
+      posePaths = <path d="M198 110 L180 155 L220 155 L240 170 M185 155 L160 170" />;
+      break;
+    default:
+      posePaths = <path d="M200 110 L160 150 M200 110 L240 150" />;
+  }
   return (
     <svg className="w-full max-w-[380px] h-auto mx-auto rounded-2xl" viewBox="0 0 400 250" xmlns="http://www.w3.org/2000/svg">
       <rect width="400" height="250" rx="22" fill="#f3ecdf" />
@@ -34,7 +53,9 @@ function salahIllustration(scene: string) {
       <path d="M181 73h4m29 0h4" stroke="#27352d" strokeWidth="4" strokeLinecap="round" />
       <path d="M193 88q7 6 14 0" fill="none" stroke="#75432e" strokeWidth="3" strokeLinecap="round" />
       <path d="M166 117q34-18 68 0l18 65h-104z" fill="#2d6a4f" />
-      <g fill="none" stroke="#9a5e3d" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: poses[scene] || poses.stand }} />
+      <g fill="none" stroke="#9a5e3d" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round">
+        {posePaths}
+      </g>
       <path d="M184 180v28m32-28v28" stroke="#263d34" strokeWidth="15" strokeLinecap="round" />
       <circle cx="340" cy="55" r="21" fill="#c8a96a" opacity=".8" />
     </svg>

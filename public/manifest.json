@@ -9,8 +9,8 @@
   "background_color": "#062116",
   "theme_color": "#0b3b27",
   "orientation": "portrait-primary",
-  "lang": "ar",
-  "dir": "rtl",
+  "lang": "en",
+  "dir": "ltr",
   "categories": ["lifestyle", "books", "utilities"],
   "icons": [
     {

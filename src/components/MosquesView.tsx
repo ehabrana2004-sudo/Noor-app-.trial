@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Navigation, MapPin } from 'lucide-react';
+import { Navigation, MapPin, RefreshCw, WifiOff } from 'lucide-react';
 import { Language, LocationInfo, MosqueItem } from '../types';
 import { bearingToCardinal, computeBearingDeg, haversineDistanceKm } from '../utils/prayerEngine';
 import { CornerZakharefSVG, IslamicPageFrame, ZakharefDivider } from './IslamicOrnament';
@@ -14,6 +14,8 @@ export default function MosquesView({ lang, location, onBack }: Props) {
   const isAr = lang === 'ar';
   const [mosques, setMosques] = useState<MosqueItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<boolean>(false);
+  const [reloadToken, setReloadToken] = useState<number>(0);
   const [selectedMosque, setSelectedMosque] = useState<MosqueItem | null>(null);
 
   const userLat = location.lat || 21.4225;
@@ -23,13 +25,16 @@ export default function MosquesView({ lang, location, onBack }: Props) {
     let active = true;
     async function loadNearby() {
       setLoading(true);
+      setLoadError(false);
+      setSelectedMosque(null);
       try {
-        // Strict 5000m (5 km) Overpass query with cap of 20 nearest nodes to avoid any lag
+        // Strict 5000m (5 km) Overpass query with cap of 25 nearest nodes to avoid any lag
         const query = `[out:json][timeout:10];(node["amenity"="place_of_worship"]["religion"="muslim"](around:5000,${userLat},${userLon});way["amenity"="place_of_worship"]["religion"="muslim"](around:5000,${userLat},${userLon}););out center 25;`;
         const res = await fetch('https://overpass-api.de/api/interpreter', {
           method: 'POST',
           body: query,
         });
+        if (!res.ok) throw new Error('overpass-failed');
         const json = await res.json();
         const items: MosqueItem[] = (json.elements || [])
           .map((el: any) => {
@@ -61,52 +66,25 @@ export default function MosquesView({ lang, location, onBack }: Props) {
           .sort((a: MosqueItem, b: MosqueItem) => a.distanceKm - b.distanceKm)
           .slice(0, 18);
 
-        if (active && items.length > 0) {
+        if (active) {
           setMosques(items);
-          setSelectedMosque(items[0]);
+          setSelectedMosque(items[0] || null);
           setLoading(false);
-          return;
         }
       } catch {
-        // Offline fallback generated around user's real coordinates within 5 km
-      }
-
-      if (active) {
-        const offsets = [
-          { dLat: 0.004, dLon: 0.003, name: 'Masjid Al-Noor', ar: 'مسجد النور' },
-          { dLat: -0.009, dLon: 0.006, name: 'Masjid Al-Rahman', ar: 'مسجد الرحمن' },
-          { dLat: 0.014, dLon: -0.011, name: 'Masjid Al-Taqwa', ar: 'مسجد التقوى' },
-          { dLat: -0.022, dLon: -0.015, name: 'Masjid Al-Salam', ar: 'مسجد السلام' },
-          { dLat: 0.031, dLon: 0.018, name: 'Grand Community Mosque', ar: 'المسجد الجامع' },
-        ];
-        const fallback = offsets.map((o, idx) => {
-          const lat = userLat + o.dLat;
-          const lon = userLon + o.dLon;
-          const dist = haversineDistanceKm(userLat, userLon, lat, lon);
-          const bearing = computeBearingDeg(userLat, userLon, lat, lon);
-          return {
-            id: `fb-${idx}`,
-            name: o.name,
-            arabicName: o.ar,
-            distanceKm: Number(dist.toFixed(2)),
-            walkingMins: Math.max(1, Math.round((dist / 4.8) * 60)),
-            bearingDeg: Math.round(bearing),
-            bearingDir: bearingToCardinal(bearing),
-            address: `${location.city}`,
-            lat,
-            lon,
-          };
-        });
-        setMosques(fallback);
-        setSelectedMosque(fallback[0]);
-        setLoading(false);
+        if (active) {
+          setMosques([]);
+          setSelectedMosque(null);
+          setLoadError(true);
+          setLoading(false);
+        }
       }
     }
     loadNearby();
     return () => {
       active = false;
     };
-  }, [userLat, userLon, location.city, isAr]);
+  }, [userLat, userLon, location.city, isAr, reloadToken]);
 
   return (
     <IslamicPageFrame
@@ -217,39 +195,84 @@ export default function MosquesView({ lang, location, onBack }: Props) {
                 </div>
               </div>
             </>
-          ) : (
+          ) : loading ? (
             <div className="py-10 text-center text-sm text-[var(--noor-text-muted)]">
-              {loading ? (isAr ? 'جاري البحث عن المساجد القريبة...' : 'Searching within 5 km...') : (isAr ? 'اختر مسجداً من القائمة.' : 'Select a mosque.')}
+              {isAr ? 'جاري البحث عن المساجد القريبة...' : 'Searching OpenStreetMap within 5 km...'}
+            </div>
+          ) : loadError ? (
+            <div className="relative z-10 py-6 text-center space-y-3">
+              <div className="w-11 h-11 mx-auto rounded-full bg-[var(--noor-surface)] border border-[var(--noor-gold-border)] grid place-items-center text-[var(--noor-gold)]">
+                <WifiOff className="w-5 h-5" />
+              </div>
+              <div className="font-bold text-sm text-[var(--noor-text)]">
+                {isAr ? 'تعذّر تحميل المساجد القريبة' : 'Could not load nearby mosques'}
+              </div>
+              <p className="text-xs text-[var(--noor-text-muted)] max-w-xs mx-auto leading-relaxed">
+                {isAr
+                  ? 'يرجى التحقق من الاتصال بالإنترنت والمحاولة مرة أخرى لجلب المساجد الحقيقية القريبة من موقعك.'
+                  : 'Check your internet connection and retry to fetch real mosques from OpenStreetMap near your location.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setReloadToken((n) => n + 1)}
+                className="btn-noor-primary min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{isAr ? 'إعادة المحاولة' : 'Try Again'}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="relative z-10 py-8 text-center space-y-3">
+              <div className="font-bold text-sm text-[var(--noor-text)]">
+                {isAr ? 'لا توجد مساجد مسجلة ضمن ٥ كم' : 'No mosques found within 5 km'}
+              </div>
+              <p className="text-xs text-[var(--noor-text-muted)] max-w-xs mx-auto">
+                {isAr
+                  ? 'لم نجد بيانات مساجد مسجلة على خريطة OpenStreetMap لهذا النطاق.'
+                  : 'No mosques were returned by OpenStreetMap for this 5 km radius.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setReloadToken((n) => n + 1)}
+                className="btn-noor-secondary min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{isAr ? 'تحديث البحث' : 'Refresh'}</span>
+              </button>
             </div>
           )}
         </div>
       </div>
 
-      <ZakharefDivider />
+      {mosques.length > 0 && (
+        <>
+          <ZakharefDivider />
 
-      {/* Scrollable List of Nearby 5km Mosques */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-64 overflow-y-auto pe-1">
-        {mosques.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            onClick={() => setSelectedMosque(m)}
-            className={`p-3.5 rounded-2xl text-start flex items-center justify-between gap-3 transition-all ${
-              selectedMosque?.id === m.id ? 'btn-noor-primary' : 'btn-noor-secondary'
-            }`}
-          >
-            <div>
-              <div className="font-bold text-sm">{isAr ? m.arabicName || m.name : m.name}</div>
-              <div className="text-xs opacity-80 tabular-nums">
-                {m.bearingDir} ({m.bearingDeg}°) • ~{m.walkingMins} min
-              </div>
-            </div>
-            <span className="font-mono text-xs font-bold tabular-nums shrink-0 opacity-90">
-              {m.distanceKm} km
-            </span>
-          </button>
-        ))}
-      </div>
+          {/* Scrollable List of Nearby 5km Mosques */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-64 overflow-y-auto pe-1 noor-scroll-contain">
+            {mosques.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setSelectedMosque(m)}
+                className={`p-3.5 rounded-2xl text-start flex items-center justify-between gap-3 transition-all ${
+                  selectedMosque?.id === m.id ? 'btn-noor-primary' : 'btn-noor-secondary'
+                }`}
+              >
+                <div>
+                  <div className="font-bold text-sm">{isAr ? m.arabicName || m.name : m.name}</div>
+                  <div className="text-xs opacity-80 tabular-nums">
+                    {m.bearingDir} ({m.bearingDeg}°) • ~{m.walkingMins} min
+                  </div>
+                </div>
+                <span className="font-mono text-xs font-bold tabular-nums shrink-0 opacity-90">
+                  {m.distanceKm} km
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </IslamicPageFrame>
   );
 }

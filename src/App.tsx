@@ -2723,6 +2723,28 @@ export default function App() {
                     })}
                   </div>
                 </div>
+
+                {/* Privacy Policy & App Info */}
+                <div className="pt-5 border-t border-[var(--noor-hairline-strong)] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm font-bold text-[var(--noor-text)]">
+                      {isAr ? 'الخصوصية وحول التطبيق' : 'Privacy & About'}
+                    </div>
+                    <span className="text-xs font-mono text-[var(--noor-text-muted)]">v1.0.0</span>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-[var(--noor-surface-muted)] border border-[var(--noor-hairline-strong)] space-y-2 text-xs text-[var(--noor-text-muted)] leading-relaxed">
+                    <p>
+                      {isAr
+                        ? 'يعمل تطبيق نور بدون حسابات وبدون إعلانات أو أدوات تتبع. تُحفظ تفضيلاتك وسجل صلاتك وبيانات تعليم الأطفال محلياً على جهازك فقط.'
+                        : 'Noor requires no account, contains no ads or tracking analytics, and stores your preferences, prayer logs, and Kids Learning progress locally on your device.'}
+                    </p>
+                    <p>
+                      {isAr
+                        ? 'يُستخدم إذن الموقع فقط لحساب مواقيت الصلاة والقبلة والبحث عن المساجد القريبة، وتتم جدولة إشعارات الأذان محلياً على جهازك. عند البحث عن مدينة أو عرض المساجد القريبة يتصل التطبيق بـ OpenStreetMap عبر HTTPS.'
+                        : 'Location permission is used solely for prayer times, Qibla direction, and nearby mosques, and prayer alerts are scheduled locally on your device. City search and mosque radar connect over HTTPS to OpenStreetMap.'}
+                    </p>
+                  </div>
+                </div>
               </div>
             </IslamicPageFrame>
           )}
