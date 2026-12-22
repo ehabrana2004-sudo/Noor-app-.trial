@@ -2744,6 +2744,38 @@ export default function App() {
                         : 'Location permission is used solely for prayer times, Qibla direction, and nearby mosques, and prayer alerts are scheduled locally on your device. City search and mosque radar connect over HTTPS to OpenStreetMap.'}
                     </p>
                   </div>
+                  <div className="p-4 rounded-2xl bg-[var(--noor-surface-muted)] border border-[var(--noor-hairline-strong)] space-y-2 text-xs text-[var(--noor-text-muted)] leading-relaxed">
+                    <div className="font-bold text-[var(--noor-text)]">
+                      {isAr ? 'المصادر والحقوق والتراخيص' : 'Credits & Data Sources'}
+                    </div>
+                    <ul className="space-y-1 list-disc ps-4">
+                      <li>
+                        {isAr
+                          ? 'القرآن الكريم والتفسير: النص العثماني، التفسير الميسر (مجمع الملك فهد)، وترجمة Sahih International الإنجليزية.'
+                          : 'Qur’an & Tafsir: Uthmani script, Al-Tafsir Al-Muyassar (King Fahd Complex), and Sahih International English translation.'}
+                      </li>
+                      <li>
+                        {isAr
+                          ? 'الأحاديث والأذكار: الأربعون النووية، صحيح البخاري، صحيح مسلم، جامع الترمذي، وحصن المسلم.'
+                          : 'Hadith & Athkar: An-Nawawi 40, Sahih al-Bukhari, Sahih Muslim, Jami at-Tirmidhi, and Hisn al-Muslim.'}
+                      </li>
+                      <li>
+                        {isAr
+                          ? 'مواقيت الصلاة والخرائط والطقس: مكتبة adhan (MIT)، AlAdhan API، © مساهمو OpenStreetMap (ODbL)، وOpen-Meteo.com (CC BY 4.0).'
+                          : 'Prayer Times, Maps & Weather: adhan library (MIT), AlAdhan API, © OpenStreetMap contributors (ODbL), and Open-Meteo.com (CC BY 4.0).'}
+                      </li>
+                      <li>
+                        {isAr
+                          ? 'التلاوات والأذان: تُبث مباشرة عبر AlQuran Cloud وMP3Quran.net وEveryAyah.com وIslamCan.com.'
+                          : 'Audio Streams: Streamed directly via AlQuran Cloud, MP3Quran.net, EveryAyah.com, and IslamCan.com.'}
+                      </li>
+                      <li>
+                        {isAr
+                          ? 'الخطوط والأيقونات: Google Fonts (Amiri، Cormorant Garamond، Plus Jakarta Sans، JetBrains Mono) وأيقونات Lucide (ISC).'
+                          : 'Fonts & Icons: Google Fonts (Amiri, Cormorant Garamond, Plus Jakarta Sans, JetBrains Mono) and Lucide Icons (ISC).'}
+                      </li>
+                    </ul>
+                  </div>
                 </div>
               </div>
             </IslamicPageFrame>
@@ -2765,6 +2797,7 @@ export default function App() {
           prayerTimeStr={activeAthanPrompt.prayerTimeStr}
           city={location.city}
           audioUrl={activeAthanVoice.url}
+          voiceId={activeAthanVoice.id}
           voiceName={isAr ? activeAthanVoice.nameAr : activeAthanVoice.nameEn}
           onClose={() => setActiveAthanPrompt(null)}
         />

@@ -273,6 +273,12 @@ export default function MosquesView({ lang, location, onBack }: Props) {
           </div>
         </>
       )}
+
+      <p className="text-[11px] text-[var(--noor-text-muted)] text-center pt-1">
+        {isAr
+          ? 'بيانات المساجد والخرائط: © مساهمو OpenStreetMap (رخصة ODbL)'
+          : 'Mosque & map data: © OpenStreetMap contributors (ODbL)'}
+      </p>
     </IslamicPageFrame>
   );
 }
