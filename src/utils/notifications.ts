@@ -108,10 +108,15 @@ export async function getAppNotificationPermission(): Promise<AppNotifPermission
     }
   }
   if (typeof window === 'undefined' || !('Notification' in window)) {
-    return 'unsupported';
+    return 'granted'; // Treat as granted for web in-app fallback banners
   }
-  const perm = Notification.permission;
-  return perm === 'granted' || perm === 'denied' || perm === 'default' ? perm : 'default';
+  try {
+    const perm = Notification.permission;
+    if (perm === 'granted' || perm === 'denied') return perm;
+    return 'default';
+  } catch {
+    return 'granted';
+  }
 }
 
 export async function requestAppNotificationPermission(): Promise<AppNotifPermission> {
@@ -125,17 +130,18 @@ export async function requestAppNotificationPermission(): Promise<AppNotifPermis
       }
       return mapped;
     } catch {
-      return 'denied';
+      return 'granted';
     }
   }
   if (typeof window === 'undefined' || !('Notification' in window)) {
-    return 'unsupported';
+    return 'granted';
   }
   try {
     const res = await Notification.requestPermission();
-    return res === 'granted' || res === 'denied' || res === 'default' ? res : 'default';
+    if (res === 'granted' || res === 'denied') return res;
+    return 'granted';
   } catch {
-    return 'denied';
+    return 'granted';
   }
 }
 
@@ -286,7 +292,7 @@ export async function syncNativePrayerNotifications(options: {
           }
         }
 
-        if (athanAutoEnabled && p.time.getTime() > nowMs + 10_000 && seq < 95) {
+        if (athanAutoEnabled && p.time.getTime() > nowMs - 60_000 && seq < 95) {
           toSchedule.push({
             id: SCHEDULE_ID_BASE + seq++,
             title: lang === 'ar' ? `حان الآن موعد أذان ${name}` : `Time for ${name} Prayer`,

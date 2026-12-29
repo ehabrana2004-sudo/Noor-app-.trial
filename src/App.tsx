@@ -837,11 +837,11 @@ export default function App() {
       }
     }
 
-    // 2. Exact-Time Live Athan Overlay (within first 45s of prayer arrival)
+    // 2. Exact-Time Live Athan Overlay (within first 2 minutes of prayer arrival)
     if (
       athanAutoEnabled &&
       prayerState.secondsSinceCurrentObligatory >= 0 &&
-      prayerState.secondsSinceCurrentObligatory <= 45
+      prayerState.secondsSinceCurrentObligatory <= 120
     ) {
       const pKey = prayerState.currentObligatoryKey;
       const eventId = `${todayKey}-${pKey}-athan`;
