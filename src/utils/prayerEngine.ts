@@ -12,17 +12,155 @@ import { CalcMethodKey, Language, LocationInfo, MadhabKey, PrayerTimings } from 
 export type ObligatoryPrayerKey = 'Fajr' | 'Dhuhr' | 'Asr' | 'Maghrib' | 'Isha';
 export type PrayerScheduleKey = keyof PrayerTimings;
 
+const COUNTRY_TIMEZONES: Record<string, string> = {
+  EG: 'Africa/Cairo',
+  SA: 'Asia/Riyadh',
+  AE: 'Asia/Dubai',
+  QA: 'Asia/Qatar',
+  KW: 'Asia/Kuwait',
+  BH: 'Asia/Bahrain',
+  OM: 'Asia/Muscat',
+  JO: 'Asia/Amman',
+  PS: 'Asia/Jerusalem',
+  LB: 'Asia/Beirut',
+  IQ: 'Asia/Baghdad',
+  SY: 'Asia/Damascus',
+  YE: 'Asia/Aden',
+  MA: 'Africa/Casablanca',
+  TN: 'Africa/Tunis',
+  DZ: 'Africa/Algiers',
+  LY: 'Africa/Tripoli',
+  SD: 'Africa/Khartoum',
+  MR: 'Africa/Nouakchott',
+  SO: 'Africa/Mogadishu',
+  DJ: 'Africa/Djibouti',
+  TR: 'Europe/Istanbul',
+  GB: 'Europe/London',
+  IE: 'Europe/Dublin',
+  FR: 'Europe/Paris',
+  DE: 'Europe/Berlin',
+  ES: 'Europe/Madrid',
+  IT: 'Europe/Rome',
+  NL: 'Europe/Amsterdam',
+  BE: 'Europe/Brussels',
+  CH: 'Europe/Zurich',
+  AT: 'Europe/Vienna',
+  SE: 'Europe/Stockholm',
+  NO: 'Europe/Oslo',
+  DK: 'Europe/Copenhagen',
+  FI: 'Europe/Helsinki',
+  PL: 'Europe/Warsaw',
+  GR: 'Europe/Athens',
+  PK: 'Asia/Karachi',
+  IN: 'Asia/Kolkata',
+  BD: 'Asia/Dhaka',
+  LK: 'Asia/Colombo',
+  AF: 'Asia/Kabul',
+  IR: 'Asia/Tehran',
+  AZ: 'Asia/Baku',
+  MY: 'Asia/Kuala_Lumpur',
+  SG: 'Asia/Singapore',
+  BN: 'Asia/Brunei',
+  PH: 'Asia/Manila',
+  TH: 'Asia/Bangkok',
+  JP: 'Asia/Tokyo',
+  KR: 'Asia/Seoul',
+  ZA: 'Africa/Johannesburg',
+  NG: 'Africa/Lagos',
+  KE: 'Africa/Nairobi',
+  SN: 'Africa/Dakar',
+};
+
+export function isValidTimeZone(tz?: string): boolean {
+  if (!tz || typeof tz !== 'string') return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz }).format(new Date());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getDeviceTimeZone(): string | undefined {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return isValidTimeZone(tz) ? tz : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function findNearestWorldCity(lat: number, lon: number, maxDeg: number = 1.2) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return undefined;
+  let best = undefined as (typeof WORLD_CITIES)[number] | undefined;
+  let bestDist = Infinity;
+  for (const c of WORLD_CITIES) {
+    const dLat = c.lat - lat;
+    const dLon = c.lon - lon;
+    const dist = Math.hypot(dLat, dLon);
+    if (dist <= maxDeg && dist < bestDist) {
+      bestDist = dist;
+      best = c;
+    }
+  }
+  return best;
+}
+
+export function matchWorldCityByTimeZone(tz?: string) {
+  if (!tz) return undefined;
+  const direct = WORLD_CITIES.find((c) => c.timeZone === tz);
+  if (direct) return direct;
+  const lower = tz.toLowerCase();
+  if (lower.includes('cairo')) return WORLD_CITIES.find((c) => c.city === 'Cairo');
+  if (lower.includes('riyadh')) return WORLD_CITIES.find((c) => c.city === 'Riyadh');
+  if (lower.includes('dubai')) return WORLD_CITIES.find((c) => c.city === 'Dubai');
+  if (lower.includes('qatar')) return WORLD_CITIES.find((c) => c.city === 'Doha');
+  if (lower.includes('kuwait')) return WORLD_CITIES.find((c) => c.city === 'Kuwait City');
+  if (lower.includes('amman')) return WORLD_CITIES.find((c) => c.city === 'Amman');
+  if (lower.includes('istanbul')) return WORLD_CITIES.find((c) => c.city === 'Istanbul');
+  if (lower.includes('london')) return WORLD_CITIES.find((c) => c.city === 'London');
+  if (lower.includes('paris')) return WORLD_CITIES.find((c) => c.city === 'Paris');
+  if (lower.includes('berlin')) return WORLD_CITIES.find((c) => c.city === 'Berlin');
+  if (lower.includes('new_york')) return WORLD_CITIES.find((c) => c.city === 'New York');
+  if (lower.includes('los_angeles')) return WORLD_CITIES.find((c) => c.city === 'Los Angeles');
+  if (lower.includes('toronto')) return WORLD_CITIES.find((c) => c.city === 'Toronto');
+  if (lower.includes('karachi')) return WORLD_CITIES.find((c) => c.city === 'Karachi');
+  if (lower.includes('jakarta')) return WORLD_CITIES.find((c) => c.city === 'Jakarta');
+  if (lower.includes('kuala_lumpur')) return WORLD_CITIES.find((c) => c.city === 'Kuala Lumpur');
+  if (lower.includes('singapore')) return WORLD_CITIES.find((c) => c.city === 'Singapore');
+  return undefined;
+}
+
 export function resolveCityTimeZone(loc: LocationInfo): string {
-  // Prefer exact WORLD_CITIES match if city matches (fixes legacy stored objects lacking city timeZone)
+  // 1. Prefer exact city/coordinate preset match (within ~12 km for preset city centers)
   const matched = WORLD_CITIES.find(
     (c) =>
       c.city.toLowerCase() === (loc.city || '').toLowerCase() ||
       c.cityAr === loc.city ||
-      (Math.abs(c.lat - loc.lat) < 0.08 && Math.abs(c.lon - loc.lon) < 0.08)
+      (Math.abs(c.lat - loc.lat) < 0.12 && Math.abs(c.lon - loc.lon) < 0.12)
   );
   if (matched) return matched.timeZone;
-  if (loc.timeZone) return loc.timeZone;
-  // Offline solar longitude timezone fallback (IANA Etc/GMT uses inverted sign)
+
+  // 2. Explicit valid IANA time zone (e.g. from Open-Meteo or IP geolocation)
+  if (loc.timeZone && isValidTimeZone(loc.timeZone)) return loc.timeZone;
+
+  // 3. Country-level IANA time zone lookup (preserves legal offsets & DST rules)
+  const cc = (loc.countryCode || '').toUpperCase();
+  if (cc && COUNTRY_TIMEZONES[cc] && isValidTimeZone(COUNTRY_TIMEZONES[cc])) {
+    return COUNTRY_TIMEZONES[cc];
+  }
+
+  // 4. For live device coordinates, trust the device's OS/browser IANA timezone
+  if (loc.type === 'coords') {
+    const devTz = getDeviceTimeZone();
+    if (devTz) return devTz;
+  }
+
+  // 5. Regional preset fallback (within ~180 km) before raw solar longitude
+  const near = findNearestWorldCity(loc.lat, loc.lon, 1.6);
+  if (near) return near.timeZone;
+
+  // 6. Offline solar longitude timezone fallback (IANA Etc/GMT uses inverted sign)
   const offsetHours = Math.max(-12, Math.min(14, Math.round((loc.lon || 0) / 15)));
   if (offsetHours === 0) return 'UTC';
   return offsetHours > 0 ? `Etc/GMT-${offsetHours}` : `Etc/GMT+${Math.abs(offsetHours)}`;
@@ -31,19 +169,22 @@ export function resolveCityTimeZone(loc: LocationInfo): string {
 export function resolveCalcMethodKey(loc: LocationInfo): CalcMethodKey {
   if (loc.calcMethod) return loc.calcMethod;
   const matched = WORLD_CITIES.find(
-    (c) => c.city.toLowerCase() === (loc.city || '').toLowerCase() || c.cityAr === loc.city
+    (c) =>
+      c.city.toLowerCase() === (loc.city || '').toLowerCase() ||
+      c.cityAr === loc.city ||
+      (Math.abs(c.lat - loc.lat) < 0.5 && Math.abs(c.lon - loc.lon) < 0.5)
   );
   if (matched) return matched.calcMethod;
   const cc = (loc.countryCode || '').toUpperCase();
-  if (cc === 'SA') return 'UmmAlQura';
-  if (cc === 'EG') return 'Egyptian';
-  if (cc === 'AE') return 'Dubai';
+  if (cc === 'SA' || cc === 'YE') return 'UmmAlQura';
+  if (cc === 'EG' || cc === 'SD' || cc === 'LY') return 'Egyptian';
+  if (cc === 'AE' || cc === 'BH' || cc === 'OM') return 'Dubai';
   if (cc === 'QA') return 'Qatar';
   if (cc === 'KW') return 'Kuwait';
   if (cc === 'TR') return 'Turkey';
   if (cc === 'US' || cc === 'CA') return 'NorthAmerica';
-  if (cc === 'PK' || cc === 'IN' || cc === 'BD') return 'Karachi';
-  if (cc === 'SG' || cc === 'MY' || cc === 'ID') return 'Singapore';
+  if (cc === 'PK' || cc === 'IN' || cc === 'BD' || cc === 'AF') return 'Karachi';
+  if (cc === 'SG' || cc === 'MY' || cc === 'ID' || cc === 'BN') return 'Singapore';
   return 'MuslimWorldLeague';
 }
 
@@ -103,7 +244,7 @@ export function formatTimeInZone(date: Date, timeZone: string): string {
   }
 }
 
-function getCalendarDateInZone(date: Date, timeZone: string): Date {
+export function getCalendarDateInZone(date: Date, timeZone: string): Date {
   try {
     const parts = new Intl.DateTimeFormat('en-CA', {
       timeZone,
@@ -118,6 +259,13 @@ function getCalendarDateInZone(date: Date, timeZone: string): Date {
   } catch {
     return new Date(date.getFullYear(), date.getMonth(), date.getDate());
   }
+}
+
+export function getZoneDateKey(date: Date, timeZone?: string): string {
+  const zoned = timeZone ? getCalendarDateInZone(date, timeZone) : date;
+  return `${zoned.getFullYear()}-${String(zoned.getMonth() + 1).padStart(2, '0')}-${String(
+    zoned.getDate()
+  ).padStart(2, '0')}`;
 }
 
 export interface ComputedPrayerState {

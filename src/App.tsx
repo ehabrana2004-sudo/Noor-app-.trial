@@ -45,12 +45,19 @@ import { ALL_114_SURAHS } from './data/surahs114';
 import { WORLD_CITIES, cityToLocation } from './data/cities';
 import {
   computeAccuratePrayerTimes,
+  getDeviceTimeZone,
   getHijriFormatted,
   getHijriParts,
+  getZoneDateKey,
+  matchWorldCityByTimeZone,
   resolveCalcMethodKey,
   resolveCityTimeZone,
   ObligatoryPrayerKey,
 } from './utils/prayerEngine';
+import {
+  detectUserLocation,
+  resolveRemoteTimezone,
+} from './utils/locationDetect';
 import {
   AppNotifPermission,
   getAppNotificationPermission,
@@ -256,39 +263,54 @@ const I18N = {
   },
 };
 
+function getInitialFallbackLocation(): LocationInfo {
+  const devTz = getDeviceTimeZone();
+  const tzPreset = matchWorldCityByTimeZone(devTz);
+  return cityToLocation(tzPreset || WORLD_CITIES[0]);
+}
+
 function sanitizeStoredLocation(raw: string | null): LocationInfo {
-  const defaultLoc = cityToLocation(WORLD_CITIES[0]);
+  const defaultLoc = getInitialFallbackLocation();
   if (!raw) return defaultLoc;
   try {
-    const parsed = JSON.parse(raw) as Partial<LocationInfo>;
+    const parsed = JSON.parse(raw) as Partial<LocationInfo> & { lat?: unknown; lon?: unknown };
+    const latNum = typeof parsed.lat === 'number' ? parsed.lat : Number(parsed.lat);
+    const lonNum = typeof parsed.lon === 'number' ? parsed.lon : Number(parsed.lon);
+    const validCoords =
+      Number.isFinite(latNum) &&
+      Number.isFinite(lonNum) &&
+      latNum >= -90 &&
+      latNum <= 90 &&
+      lonNum >= -180 &&
+      lonNum <= 180;
+
     const matchedPreset = WORLD_CITIES.find(
       (c) =>
         (parsed.city &&
           (c.city.toLowerCase() === parsed.city.toLowerCase() || c.cityAr === parsed.city)) ||
-        (typeof parsed.lat === 'number' &&
-          typeof parsed.lon === 'number' &&
-          Math.abs(c.lat - parsed.lat) < 0.08 &&
-          Math.abs(c.lon - parsed.lon) < 0.08)
+        (validCoords && Math.abs(c.lat - latNum) < 0.12 && Math.abs(c.lon - lonNum) < 0.12)
     );
 
-    if (
-      typeof parsed.lat === 'number' &&
-      Number.isFinite(parsed.lat) &&
-      typeof parsed.lon === 'number' &&
-      Number.isFinite(parsed.lon)
-    ) {
+    if (validCoords) {
+      // Never lock a legacy synthetic Etc/GMT* or bare UTC fallback when real country/coords exist
+      const rawTz =
+        parsed.timeZone && !parsed.timeZone.startsWith('Etc/') && parsed.timeZone !== 'UTC'
+          ? parsed.timeZone
+          : undefined;
+
       const candidate: LocationInfo = {
         type: parsed.type || 'city',
-        city: parsed.city || matchedPreset?.city || 'Makkah',
+        city: parsed.city || matchedPreset?.city || defaultLoc.city,
         country: parsed.country || matchedPreset?.country,
         countryCode: parsed.countryCode || matchedPreset?.countryCode,
-        lat: parsed.lat,
-        lon: parsed.lon,
-        timeZone: matchedPreset?.timeZone || parsed.timeZone,
+        lat: latNum,
+        lon: lonNum,
+        timeZone: matchedPreset?.timeZone || rawTz,
         calcMethod: parsed.calcMethod || matchedPreset?.calcMethod,
         madhab: parsed.madhab || 'Shafi',
       };
       candidate.timeZone = resolveCityTimeZone(candidate);
+      candidate.calcMethod = resolveCalcMethodKey(candidate);
       return candidate;
     }
     if (matchedPreset) return cityToLocation(matchedPreset);
@@ -327,7 +349,10 @@ export default function App() {
   const [cityFilter, setCityFilter] = useState<string>('');
   const [gpsLoading, setGpsLoading] = useState<boolean>(false);
   const [gpsError, setGpsError] = useState<string>('');
+  const [autoDetecting, setAutoDetecting] = useState<boolean>(false);
+  const [autoDetectedReady, setAutoDetectedReady] = useState<boolean>(false);
   const [remoteCities, setRemoteCities] = useState<LocationInfo[]>([]);
+  const userSelectedLocRef = useRef<boolean>(false);
 
   // Quran & Bookmarks state
   const [selectedSurah, setSelectedSurah] = useState<number>(
@@ -600,6 +625,29 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
+  // Automatically detect user's real place on first launch (without blocking or leaving default Makkah)
+  useEffect(() => {
+    if (setupDone) return;
+    let cancelled = false;
+    setAutoDetecting(true);
+    detectUserLocation({ lang, interactive: false })
+      .then((res) => {
+        if (cancelled || userSelectedLocRef.current || !res) return;
+        setLocation((prev) => ({
+          ...res.location,
+          madhab: prev.madhab || res.location.madhab || 'Shafi',
+        }));
+        setAutoDetectedReady(true);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setAutoDetecting(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [setupDone]);
+
   // Schedule offline native Android prayer notifications whenever preferences or location change
   useEffect(() => {
     if (!setupDone || notifPermission !== 'granted') return;
@@ -640,8 +688,11 @@ export default function App() {
   const activeAthanVoice =
     ATHAN_VOICES.find((v) => v.id === selectedAthanId) || ATHAN_VOICES[0];
 
-  // Read live summary snapshots for Today dashboard (matches WorshipHubView local YYYY-MM-DD key)
-  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  // Read live summary snapshots for Today dashboard (matches city calendar YYYY-MM-DD key)
+  const todayKey = useMemo(
+    () => getZoneDateKey(now, prayerState.timeZone),
+    [now, prayerState.timeZone]
+  );
   const todayPrayersMap = useMemo<Record<ObligatoryPrayerKey, boolean>>(() => {
     void worshipVersion;
     const base: Record<ObligatoryPrayerKey, boolean> = {
@@ -908,6 +959,7 @@ export default function App() {
   ]);
 
   const handleSaveLocation = (loc: LocationInfo) => {
+    userSelectedLocRef.current = true;
     const normalized: LocationInfo = {
       ...loc,
       madhab: loc.madhab || activeMadhab,
@@ -930,78 +982,23 @@ export default function App() {
     handleSaveLocation({ ...location, madhab });
   };
 
-  const resolveRemoteTimezone = async (lat: number, lon: number): Promise<string | undefined> => {
-    try {
-      const res = await fetch(
-        `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto&current_weather=true`
-      );
-      if (res.ok) {
-        const data = await res.json();
-        if (typeof data.timezone === 'string' && data.timezone.includes('/')) {
-          return data.timezone;
-        }
-      }
-    } catch {}
-    return undefined;
-  };
-
-  const handleDetectGps = () => {
-    if (!navigator.geolocation) {
-      setGpsError(
-        lang === 'ar'
-          ? 'المتصفح لا يدعم تحديد الموقع، يرجى اختيار مدينة من القائمة.'
-          : 'Geolocation is not supported on this device. Please select a city below.'
-      );
-      return;
-    }
+  const handleDetectGps = async () => {
     setGpsLoading(true);
     setGpsError('');
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = pos.coords.latitude;
-        const lon = pos.coords.longitude;
-        let city = `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
-        let country = '';
-        let countryCode = '';
-        const [revResult, remoteTz] = await Promise.all([
-          fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}&accept-language=${lang}`
-          )
-            .then((r) => (r.ok ? r.json() : null))
-            .catch(() => null),
-          resolveRemoteTimezone(lat, lon),
-        ]);
-        if (revResult) {
-          city =
-            revResult.address?.city ||
-            revResult.address?.town ||
-            revResult.address?.state ||
-            revResult.address?.county ||
-            city;
-          country = revResult.address?.country || '';
-          countryCode = (revResult.address?.country_code || '').toUpperCase();
-        }
-        setGpsLoading(false);
-        handleSaveLocation({
-          type: 'coords',
-          city,
-          country,
-          countryCode,
-          lat,
-          lon,
-          timeZone: remoteTz,
-        });
-      },
-      () => {
-        setGpsLoading(false);
+    try {
+      const res = await detectUserLocation({ lang, interactive: true });
+      if (res) {
+        handleSaveLocation(res.location);
+      } else {
         setGpsError(
           lang === 'ar'
-            ? 'تعذر الوصول إلى GPS. اختر مدينتك من القائمة أدناه.'
-            : 'Location permission declined or unavailable. Choose a city below.'
+            ? 'تعذر تحديد موقعك تلقائياً. يرجى اختيار مدينتك من القائمة أدناه.'
+            : 'Could not detect your location automatically. Please select a city below.'
         );
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+      }
+    } finally {
+      setGpsLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -1552,6 +1549,38 @@ export default function App() {
             <div className="relative z-10 space-y-3">
               <h3 className="font-editorial font-bold text-lg text-center">{t.chooseLocTitle}</h3>
 
+              {!setupDone && (
+                <div className="p-3.5 rounded-2xl bg-[var(--noor-surface-muted)] border border-[var(--noor-gold-border)] flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold text-[var(--noor-gold)]">
+                      {autoDetecting
+                        ? isAr
+                          ? 'جاري التعرف على مدينتك تلقائياً...'
+                          : 'Detecting your city automatically...'
+                        : autoDetectedReady
+                        ? isAr
+                          ? 'تم تحديد موقعك تلقائياً'
+                          : 'Detected automatically'
+                        : isAr
+                        ? 'الموقع الافتراضي'
+                        : 'Selected city'}
+                    </div>
+                    <div className="text-sm font-bold text-[var(--noor-text)] truncate">
+                      {location.city}
+                      {location.country ? ` · ${location.country}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSaveLocation(location)}
+                    disabled={autoDetecting}
+                    className="btn-noor-primary min-h-[40px] px-4 py-1.5 rounded-xl text-xs font-bold shrink-0 disabled:opacity-60"
+                  >
+                    {isAr ? `متابعة (${location.city})` : `Confirm ${location.city}`}
+                  </button>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={handleDetectGps}
@@ -1581,7 +1610,7 @@ export default function App() {
 
               <div className="noor-scroll-contain grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto pe-1">
                 {filteredPresetCities.map((c) => {
-                  const isCurrent = location.city === c.city;
+                  const isCurrent = location.city === c.city || location.city === c.cityAr;
                   return (
                     <button
                       key={`${c.city}-${c.countryCode}`}
@@ -2740,8 +2769,8 @@ export default function App() {
                     </p>
                     <p>
                       {isAr
-                        ? 'يُستخدم إذن الموقع فقط لحساب مواقيت الصلاة والقبلة والبحث عن المساجد القريبة، وتتم جدولة إشعارات الأذان محلياً على جهازك. عند البحث عن مدينة أو عرض المساجد القريبة يتصل التطبيق بـ OpenStreetMap عبر HTTPS.'
-                        : 'Location permission is used solely for prayer times, Qibla direction, and nearby mosques, and prayer alerts are scheduled locally on your device. City search and mosque radar connect over HTTPS to OpenStreetMap.'}
+                        ? 'يُستخدم إذن الموقع فقط لحساب مواقيت الصلاة والقبلة والبحث عن المساجد القريبة، وتتم جدولة إشعارات الأذان محلياً على جهازك. عند التعذر عن GPS أو عند البحث عن مدينة أو عرض المساجد القريبة يتصل التطبيق عبر HTTPS بخدمات OpenStreetMap و Open-Meteo و ipwho.is/geojs.io.'
+                        : 'Location permission is used solely for prayer times, Qibla direction, and nearby mosques, and prayer alerts are scheduled locally on your device. When GPS is unavailable or when searching cities or mosques, Noor connects over HTTPS to OpenStreetMap, Open-Meteo, and ipwho.is/geojs.io.'}
                     </p>
                   </div>
                   <div className="p-4 rounded-2xl bg-[var(--noor-surface-muted)] border border-[var(--noor-hairline-strong)] space-y-2 text-xs text-[var(--noor-text-muted)] leading-relaxed">

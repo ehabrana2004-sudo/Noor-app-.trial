@@ -1,5 +1,11 @@
 import { Coordinates, PrayerTimes } from 'adhan';
-import { getAdhanParams, ObligatoryPrayerKey, resolveCalcMethodKey, resolveCityTimeZone } from './prayerEngine';
+import {
+  getAdhanParams,
+  getCalendarDateInZone,
+  ObligatoryPrayerKey,
+  resolveCalcMethodKey,
+  resolveCityTimeZone,
+} from './prayerEngine';
 import { Language, LocationInfo } from '../types';
 
 export type AppNotifPermission = 'granted' | 'denied' | 'default' | 'unsupported';
@@ -260,9 +266,14 @@ export async function syncNativePrayerNotifications(options: {
       }
     };
 
-    // Schedule today and tomorrow obligatory prayers so alerts work offline while closed
+    // Schedule today and tomorrow obligatory prayers in the city's timezone so alerts work offline while closed
+    const cityToday = getCalendarDateInZone(now, tz);
     for (let dayOffset = 0; dayOffset <= 1; dayOffset++) {
-      const targetDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dayOffset);
+      const targetDay = new Date(
+        cityToday.getFullYear(),
+        cityToday.getMonth(),
+        cityToday.getDate() + dayOffset
+      );
       const pt = new PrayerTimes(coords, targetDay, params);
       const prayers: { key: ObligatoryPrayerKey; time: Date }[] = [
         { key: 'Fajr', time: pt.fajr },

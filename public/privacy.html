@@ -64,9 +64,12 @@
       <p>
         If you grant location permission, Noor uses your device's approximate or precise location solely to
         calculate accurate prayer times, Qibla direction, local Hijri/Ramadan schedules, weather, and nearby mosques.
-        Your location is stored locally on your device. When you search for a city, fetch weather, or load nearby
-        mosques, your coordinates or search text are sent directly over HTTPS to public services:
-        OpenStreetMap (Nominatim &amp; Overpass API) and Open-Meteo. You can also enter a city manually without granting GPS permission.
+        If GPS is unavailable or declined, Noor may perform an automatic HTTPS city/timezone lookup via public
+        geolocation services (ipwho.is or geojs.io) so prayer times still match your region.
+        Your chosen location is stored locally on your device. When you search for a city, reverse-geocode GPS
+        coordinates, fetch weather, or load nearby mosques, your coordinates or search text are sent directly over
+        HTTPS to public services: OpenStreetMap (Nominatim &amp; Overpass API), BigDataCloud, and Open-Meteo. You can
+        always select any city manually.
       </p>
 
       <h2>2. Notifications</h2>
@@ -124,9 +127,11 @@
         <h2>١. بيانات الموقع الجغرافي</h2>
         <p>
           عند منح إذن الموقع، يُستخدم موقعك الجغرافي فقط لحساب مواقيت الصلاة الدقيقة واتجاه القبلة وإمساكية رمضان
-          والطقس والعثور على المساجد القريبة. يُحفظ موقعك محلياً على جهازك فقط. عند البحث عن مدينة أو عرض المساجد
-          القريبة أو الطقس، تُرسل الإحداثيات أو اسم المدينة عبر اتصال مشفّر (HTTPS) إلى خدمات عامة
-          (OpenStreetMap و Open-Meteo). يمكنك أيضاً اختيار المدينة يدوياً دون منح إذن الموقع.
+          والطقس والعثور على المساجد القريبة. وفي حال عدم توفر GPS، قد يحدد التطبيق المدينة والمنطقة الزمنية تلقائياً
+          عبر اتصال مشفر (HTTPS) بخدمات عامة (ipwho.is أو geojs.io) لضبط المواقيت وفق بلدك. يُحفظ موقعك محلياً
+          على جهازك فقط. عند البحث عن مدينة أو ترجمة الإحداثيات أو عرض المساجد القريبة أو الطقس، تُرسل الإحداثيات
+          أو اسم المدينة عبر HTTPS إلى خدمات عامة (OpenStreetMap و BigDataCloud و Open-Meteo)، ويمكنك دائماً اختيار
+          المدينة يدوياً في أي وقت.
         </p>
 
         <h2>٢. الإشعارات والتنبيهات</h2>

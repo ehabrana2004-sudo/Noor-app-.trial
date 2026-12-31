@@ -1,7 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Check, Plus, Minus, Plane, Moon, CheckCircle2, Flame, Trophy, CalendarCheck2 } from 'lucide-react';
 import { WORLD_CITIES } from '../data/cities';
-import { getHijriParts, haversineDistanceKm } from '../utils/prayerEngine';
+import {
+  getHijriParts,
+  getZoneDateKey,
+  haversineDistanceKm,
+  resolveCityTimeZone,
+} from '../utils/prayerEngine';
 import { Language, LocationInfo, PrayerTimings } from '../types';
 import { CornerZakharefSVG, IslamicPageFrame, ZakharefDivider, toArabicIndic } from './IslamicOrnament';
 
@@ -38,7 +43,8 @@ function toDateKey(d: Date): string {
 export default function WorshipHubView({ lang, location, timings, onBack }: Props) {
   const isAr = lang === 'ar';
   const [subTab, setSubTab] = useState<'salah' | 'fasting' | 'travel'>('salah');
-  const todayKey = toDateKey(new Date());
+  const cityTz = resolveCityTimeZone(location);
+  const todayKey = getZoneDateKey(new Date(), cityTz);
 
   const [store, setStore] = useState<WorshipStore>(() => {
     try {

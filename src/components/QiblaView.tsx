@@ -7,6 +7,7 @@ import {
   estimateMagneticDeclinationDeg,
   haversineDistanceKm,
 } from '../utils/prayerEngine';
+import { detectGpsCoordsOnly } from '../utils/locationDetect';
 import { NOOR_ART } from '../assets/noorArt';
 import { CornerZakharefSVG, IslamicPageFrame, ZakharefDivider } from './IslamicOrnament';
 
@@ -164,28 +165,23 @@ export default function QiblaView({
     }
   };
 
-  const recalibrateExactGps = () => {
-    if (!navigator.geolocation) {
-      if (onRefreshLocation) onRefreshLocation();
-      return;
-    }
+  const recalibrateExactGps = async () => {
     setGpsRecalibrating(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLiveGpsCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude });
-        setGpsRecalibrating(false);
+    try {
+      const res = await detectGpsCoordsOnly();
+      if (res.coords) {
+        setLiveGpsCoords({ lat: res.coords.lat, lon: res.coords.lon });
         setPermissionNote(
           isAr
             ? 'تمت معايرة إحداثياتك الدقيقة عبر GPS بنجاح.'
             : 'Exact GPS coordinates locked for ultra-precise Qibla bearing.'
         );
-      },
-      () => {
-        setGpsRecalibrating(false);
-        if (onRefreshLocation) onRefreshLocation();
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+      } else if (onRefreshLocation) {
+        onRefreshLocation();
+      }
+    } finally {
+      setGpsRecalibrating(false);
+    }
   };
 
   // Angular delta from Qibla bearing to determine alignment lock (±3°)
